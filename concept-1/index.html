@@ -2,21 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g3">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g3">
-<script src="../shared/theme.js?v=20261130g3"></script>
-<script src="../shared/egg.js?v=20261130g3"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g4">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g4">
+<script src="../shared/theme.js?v=20261130g4"></script>
+<script src="../shared/egg.js?v=20261130g4"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%;height:100dvh;background:var(--paper);color:var(--ink);overscroll-behavior:none;touch-action:none}
+  html,body{height:100%;height:100dvh;background:var(--paper);color:var(--ink);overscroll-behavior:none;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
-  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:default;user-select:none;-webkit-user-select:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;cursor:default;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
   h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   footer{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:baseline;
     padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));font-family:var(--sans);font-size:12px;letter-spacing:.08em;pointer-events:none}
@@ -42,7 +42,7 @@
 <div class="static" aria-hidden="true"><p><span>S</span>ukduang</p></div>
 <div class="hint" id="hint">Pick them up.</div>
 <footer><small>Sukduang</small><button id="again" type="button">Drop again</button></footer>
-<script src="matter.min.js?v=20261130g3"></script>
+<script src="matter.min.js?v=20261130g4"></script>
 <script>
 (() => {
   if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
@@ -221,38 +221,17 @@
   ]);
   ready.then(() => {
     build(); start();
-    Sukduang.egg.watchLooks(canvas, {
-      current: 1,
-      ctx: ctx,
-      w: () => W,
-      h: () => H,
-      box: letterBox,
-      dropPoints: () => {
-        if (!letters || letters.length < 8) return [];
-        const at = i => ({ x: letters[i].b.position.x, y: letters[i].b.position.y });
-        return [at(0), at(7), at(2)]; // S, then g, then k
-      },
-      radius: () => Math.max(64, fs * 0.85),
-      onDrop: tossAll
-    });
+    const boxOf = () => letterBox() || Sukduang.egg.wordBox(ctx, W, H);
+    const look = Sukduang.egg.bindLook({ box: boxOf, onPlay: tossAll });
+    if (!Sukduang.egg.isEmbed()) {
+      Sukduang.egg.watchHero(canvas, { current: 1, box: boxOf, onPlay: tossAll, keys: true });
+    }
     Sukduang.egg.probe = {
       drop: () => letters.map(l => ({ ch: l.ch, x: l.b.position.x, y: l.b.position.y, vy: l.b.velocity.y, vx: l.b.velocity.x })),
-      floorY: () => floorY
+      floorY: () => floorY,
+      box: boxOf
     };
-    if (new URLSearchParams(location.search).get('play') === '1') {
-      const wait = () => {
-        const s = letters[0];
-        if (s && s.b.position.y > H * 0.45 && Math.abs(s.b.velocity.y) < 2) {
-          tossAll();
-          try {
-            const u = new URL(location.href);
-            u.searchParams.delete('play');
-            history.replaceState(null, '', u.pathname + u.search);
-          } catch (err) {}
-        } else setTimeout(wait, 120);
-      };
-      setTimeout(wait, 200);
-    }
+    setInterval(look.report, 400);
   });
 })();
 </script>
