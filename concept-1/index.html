@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../shared/fonts.css">
 <link rel="stylesheet" href="../shared/theme.css">
 <script src="../shared/theme.js"></script>
+<script src="../shared/egg.js"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -123,6 +124,11 @@
     raf = requestAnimationFrame(frame);
     const dt = Math.min(34, t - last); last = t; acc += dt;
     while (acc >= 1000 / 60) { Engine.update(engine, 1000 / 60); acc -= 1000 / 60; }
+    const S0 = letters.find(l => l.ch === 'S');
+    if (S0) {
+      const held = grab && grab.c && grab.c.bodyB === S0.b;
+      if ((held || S0.b.velocity.y < -6 || S0._eggArm) && S0.b.position.y < H * 0.14) Sukduang.egg.go();
+    }
     draw();
   }
   const start = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); };
@@ -160,6 +166,8 @@
     const b = grab.c.bodyB; Composite.remove(engine.world, grab.c); grab = null;
     const v = b.velocity, sp = Math.hypot(v.x, v.y);
     if (sp > 38) Body.setVelocity(b, { x: v.x / sp * 38, y: v.y / sp * 38 });
+    const fl = letters.find(l => l.b === b);
+    if (fl && fl.ch === 'S' && b.velocity.y < -6) fl._eggArm = true;
     canvas.style.cursor = 'grab';
   }
   canvas.addEventListener('pointerup', release);
@@ -179,7 +187,7 @@
     document.fonts.load('500 100px Newsreader').catch(() => {}),
     new Promise(r => setTimeout(r, 2500))
   ]);
-  ready.then(() => { build(); start(); });
+  ready.then(() => { build(); start(); Sukduang.egg.probe = { drop: () => letters.map(l => ({ ch: l.ch, x: l.b.position.x, y: l.b.position.y, vy: l.b.velocity.y })) }; });
 })();
 </script>
 </body>

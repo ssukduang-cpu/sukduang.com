@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../shared/fonts.css">
 <link rel="stylesheet" href="../shared/theme.css">
 <script src="../shared/theme.js"></script>
+<script src="../shared/egg.js"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -185,6 +186,7 @@
     if (ptr.grab) {
       const el = ptr.grab.el, sp = Math.hypot(el.vx, el.vy);
       if (sp > 42) { el.vx = el.vx / sp * 42; el.vy = el.vy / sp * 42; }
+      if (el.ch === 'g' && (el.y - el.homeY) > Math.max(140, H * 0.28)) Sukduang.egg.go();
       ptr.grab = null; canvas.style.cursor = 'grab';
     }
     if (e.pointerType !== 'mouse') ptr.on = false;
@@ -201,7 +203,7 @@
   reduce.addEventListener('change', () => location.reload());
 
   Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
-    .then(() => { build(); start(); });
+    .then(() => { build(); start(); Sukduang.egg.probe = { letters: () => L.map(el => ({ ch: el.ch, x: el.x, y: el.y, homeX: el.homeX, homeY: el.homeY })) }; });
 })();
 </script>
 </body>

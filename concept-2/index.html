@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../shared/fonts.css">
 <link rel="stylesheet" href="../shared/theme.css">
 <script src="../shared/theme.js"></script>
+<script src="../shared/egg.js"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -142,6 +143,8 @@
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
     document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
+    Sukduang.egg.watchLoop(canvas, { minR: () => Math.max(70, Math.min(W, H) * 0.12) });
+    Sukduang.egg.probe = { size: () => ({ W, H }) };
   }
 
   let rt, lw = innerWidth, lh = innerHeight;

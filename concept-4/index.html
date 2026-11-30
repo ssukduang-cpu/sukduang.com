@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../shared/fonts.css">
 <link rel="stylesheet" href="../shared/theme.css">
 <script src="../shared/theme.js"></script>
+<script src="../shared/egg.js"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -331,6 +332,13 @@
   const up = e => { ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
+  function inkHeart() {
+    const L = Sukduang.wordLayout(ctx, W, H);
+    const y = L.lines.length === 1 ? L.y0 : L.y0 + L.lh / 2;
+    return { x: W / 2, y, r: Math.max(48, Math.min(W, H) * 0.09) };
+  }
+  Sukduang.egg.watchHold(canvas, { ms: 1800, at: inkHeart });
+  Sukduang.egg.probe = { heart: () => inkHeart() };
 
   let rt, lw = innerWidth, lh = innerHeight;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
