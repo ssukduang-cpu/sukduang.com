@@ -1,6 +1,6 @@
 /* Secret dashboard shortcut. Obscurity only; the dashboard has its own password.
-   Visual patterns (Z, L, V, N, S-g-k) stay on the hero. The door is a clockwise
-   loop around the name, or typing "kavi". */
+   Visual patterns (Z, L, V, N, S-g-k) stay on the hero. The door is a loop
+   around the name (either direction), or typing "kavi". */
 (function (root) {
   const S = root.Sukduang || (root.Sukduang = {});
   const WORD = 'kavi';
@@ -40,42 +40,53 @@
     } else buf = WORD.startsWith(ch) ? ch : '';
   }, true);
 
-  function pt(e, el) {
-    if (!el || !el.getBoundingClientRect) return { x: e.clientX, y: e.clientY };
+  function pt(e, el, from) {
+    const src = from || e;
+    const x = src.clientX, y = src.clientY;
+    if (!el || !el.getBoundingClientRect) return { x: x, y: y };
     const r = el.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: x - r.left, y: y - r.top };
   }
 
-  function isLoop(pts, minR, opts) {
-    if (!pts || pts.length < 16) return false;
-    let sx = 0, sy = 0;
-    for (let i = 0; i < pts.length; i++) { sx += pts[i].x; sy += pts[i].y; }
-    const cx = sx / pts.length, cy = sy / pts.length;
-    const rs = pts.map(p => Math.hypot(p.x - cx, p.y - cy));
-    let mean = 0;
-    for (let i = 0; i < rs.length; i++) mean += rs[i];
-    mean /= rs.length;
-    if (mean < minR) return false;
-    let v = 0;
-    for (let i = 0; i < rs.length; i++) v += (rs[i] - mean) * (rs[i] - mean);
-    // Wide wordmarks produce a long oval, not a circle. Allow that, but reject wild scribbles.
-    if (Math.sqrt(v / rs.length) / mean > 0.62) return false;
-    let ang = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const a = Math.atan2(pts[i - 1].y - cy, pts[i - 1].x - cx);
-      const b = Math.atan2(pts[i].y - cy, pts[i].x - cx);
-      let d = b - a;
-      if (d > Math.PI) d -= Math.PI * 2;
-      if (d < -Math.PI) d += Math.PI * 2;
-      ang += d;
-    }
-    const turns = Math.abs(ang);
-    if (turns < Math.PI * 1.65 || turns > Math.PI * 2.9) return false;
-    // Canvas y grows downward, so a clockwise screen loop has a positive angle sum.
-    if (opts && opts.clockwise && ang <= 0) return false;
-    const a = (opts && opts.start) || pts[0], b = pts[pts.length - 1];
-    if (Math.hypot(a.x - b.x, a.y - b.y) > mean * 0.55) return false;
-    return { cx, cy, mean, clockwise: ang > 0 };
+  // Pointer + touch, so a real finger on iOS (especially inside the hero iframe) is heard.
+  function bindStroke(target, handlers) {
+    let down = false;
+    const begin = p => {
+      if (down) return;
+      down = true;
+      if (handlers.down) handlers.down(p);
+    };
+    const move = p => { if (down && handlers.move) handlers.move(p); };
+    const end = p => {
+      if (!down) return;
+      down = false;
+      if (handlers.up) handlers.up(p);
+    };
+
+    target.addEventListener('pointerdown', e => { begin(pt(e, target)); });
+    target.addEventListener('pointermove', e => { move(pt(e, target)); });
+    target.addEventListener('pointerup', e => { end(pt(e, target)); });
+    target.addEventListener('pointercancel', e => { end(pt(e, target)); });
+
+    const touchOf = e => (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
+    target.addEventListener('touchstart', e => {
+      const t = touchOf(e);
+      if (!t) return;
+      if (e.cancelable) e.preventDefault();
+      begin(pt(e, target, t));
+    }, { passive: false });
+    target.addEventListener('touchmove', e => {
+      const t = touchOf(e);
+      if (!t) return;
+      if (e.cancelable) e.preventDefault();
+      move(pt(e, target, t));
+    }, { passive: false });
+    const tend = e => {
+      const t = touchOf(e);
+      end(t ? pt(e, target, t) : null);
+    };
+    target.addEventListener('touchend', tend, { passive: false });
+    target.addEventListener('touchcancel', tend, { passive: false });
   }
 
   function capPts(pts, max) {
@@ -86,52 +97,103 @@
     return out;
   }
 
+  function smoothPts(pts, win) {
+    if (!pts || pts.length < 3) return pts || [];
+    win = win || 4;
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      let sx = 0, sy = 0, n = 0;
+      for (let j = i - win; j <= i + win; j++) {
+        const k = Math.max(0, Math.min(pts.length - 1, j));
+        sx += pts[k].x; sy += pts[k].y; n++;
+      }
+      out.push({ x: sx / n, y: sy / n });
+    }
+    return out;
+  }
+
+  function isLoop(pts, minR, opts) {
+    pts = smoothPts(pts, 4);
+    if (!pts || pts.length < 12) return false;
+    let sx = 0, sy = 0;
+    for (let i = 0; i < pts.length; i++) { sx += pts[i].x; sy += pts[i].y; }
+    const cx = sx / pts.length, cy = sy / pts.length;
+    const rs = pts.map(p => Math.hypot(p.x - cx, p.y - cy));
+    let mean = 0;
+    for (let i = 0; i < rs.length; i++) mean += rs[i];
+    mean /= rs.length;
+    if (mean < minR) return false;
+    let v = 0;
+    for (let i = 0; i < rs.length; i++) v += (rs[i] - mean) * (rs[i] - mean);
+    // Wide wordmarks, and phone loops clipped to the screen, are long ovals.
+    if (Math.sqrt(v / rs.length) / mean > 0.88) return false;
+    let ang = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = Math.atan2(pts[i - 1].y - cy, pts[i - 1].x - cx);
+      const b = Math.atan2(pts[i].y - cy, pts[i].x - cx);
+      let d = b - a;
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      ang += d;
+    }
+    const turns = Math.abs(ang);
+    if (turns < Math.PI * 1.35 || turns > Math.PI * 3.5) return false;
+    // Clockwise is preferred, but a counter-clockwise loop around the name is the same door.
+    if (opts && opts.clockwise && ang <= 0) return false;
+    const a = (opts && opts.start) || pts[0], b = pts[pts.length - 1];
+    if (Math.hypot(a.x - b.x, a.y - b.y) > mean * 0.95) return false;
+    return { cx, cy, mean, clockwise: ang > 0 };
+  }
+
   function watchLoop(target, opts) {
     let pts = [], down = false, start = null;
     const minR = () => (typeof opts.minR === 'function' ? opts.minR() : opts.minR);
-    target.addEventListener('pointerdown', e => { down = true; pts = [pt(e, target)]; start = pts[0]; });
-    target.addEventListener('pointermove', e => {
-      if (!down) return;
-      const p = pt(e, target);
-      const lastPt = pts[pts.length - 1];
-      if (!lastPt || Math.hypot(p.x - lastPt.x, p.y - lastPt.y) >= 4) {
-        pts.push(p);
-        if (pts.length > 800) pts = capPts(pts, 400);
+    bindStroke(target, {
+      down(p) { down = true; pts = [p]; start = p; },
+      move(p) {
+        if (!down) return;
+        const lastPt = pts[pts.length - 1];
+        if (!lastPt || Math.hypot(p.x - lastPt.x, p.y - lastPt.y) >= 3) {
+          pts.push(p);
+          if (pts.length > 800) pts = capPts(pts, 400);
+        }
+      },
+      up() {
+        if (!down) return;
+        down = false;
+        const hit = isLoop(pts, minR(), { clockwise: !!opts.clockwise, start: start });
+        pts = [];
+        start = null;
+        if (!hit) return;
+        if (opts.inCenter) {
+          const c = opts.inCenter();
+          if (Math.hypot(hit.cx - c.x, hit.cy - c.y) > c.r) return;
+        }
+        go();
       }
     });
-    const end = () => {
-      if (!down) return;
-      down = false;
-      const hit = isLoop(pts, minR(), { clockwise: !!opts.clockwise, start: start });
-      pts = [];
-      start = null;
-      if (!hit) return;
-      if (opts.inCenter) {
-        const c = opts.inCenter();
-        if (Math.hypot(hit.cx - c.x, hit.cy - c.y) > c.r) return;
-      }
-      go();
-    };
-    target.addEventListener('pointerup', end);
-    target.addEventListener('pointercancel', end);
   }
 
   function watchUnlock(target, opts) {
     const boxOf = () => (typeof opts.box === 'function' ? opts.box() : opts.box);
     watchLoop(target, {
-      clockwise: true,
+      // Either direction: a closed loop around the name is already distinct.
+      clockwise: false,
       minR: () => {
         const b = boxOf();
-        if (!b) return 48;
+        if (!b) return 28;
+        // On a narrow phone there is little room around the word, so the loop may be tight.
         const span = Math.min(Math.abs(b.right - b.left), Math.abs(b.bot - b.top));
-        return Math.max(36, span * 0.28);
+        const roomX = Math.min(Math.abs(b.midX), Math.abs((opts.w ? opts.w() : (root.innerWidth || 400)) - b.midX));
+        const room = Math.min(span * 0.18, roomX * 0.4);
+        return Math.max(22, room);
       },
       inCenter: () => {
         const b = boxOf();
         if (!b) return { x: 0, y: 0, r: 0 };
         const rx = Math.abs(b.right - b.left) / 2;
         const ry = Math.abs(b.bot - b.top) / 2;
-        return { x: b.midX, y: b.midY, r: Math.max(rx, ry) * 0.7 };
+        return { x: b.midX, y: b.midY, r: Math.max(rx, ry) * 0.95 };
       }
     });
   }
@@ -234,12 +296,15 @@
         { x: b.right, y: b.top }
       ];
     },
-    // Clockwise oval around the whole name. Used by tests and as the unlock path.
+    // Oval around the name, clamped so it stays on a narrow phone screen.
     orbit(ctx, w, h, opts) {
       const b = wordBox(ctx, w, h, opts);
       const cx = b.midX, cy = b.midY;
-      const rx = (b.right - b.left) / 2 + b.size * 0.35;
-      const ry = (b.bot - b.top) / 2 + b.size * 0.25;
+      let rx = (b.right - b.left) / 2 + b.size * 0.35;
+      let ry = (b.bot - b.top) / 2 + b.size * 0.25;
+      const inset = 16;
+      rx = Math.min(rx, Math.max(28, Math.min(cx, w - cx) - inset));
+      ry = Math.min(ry, Math.max(28, Math.min(cy, h - cy) - inset));
       const pts = [];
       const n = 48;
       const dir = (opts && opts.ccw) ? -1 : 1;
@@ -262,44 +327,41 @@
     const radiusOf = g => {
       if (g && g.r) return g.r;
       const r = typeof opts.radius === 'function' ? opts.radius() : opts.radius;
-      return r || 56;
+      return r || 72;
     };
     const load = () => { goals = (typeof opts.points === 'function' ? opts.points() : opts.points) || []; };
     const hit = (p, g, mul) => Math.hypot(p.x - g.x, p.y - g.y) <= radiusOf(g) * (mul || 1);
-    target.addEventListener('pointerdown', e => {
-      down = true;
-      next = 0;
-      load();
-      const p = pt(e, target);
-      pts = [p];
-      if (goals[0] && hit(p, goals[0], 1.3)) next = 1;
-    });
-    target.addEventListener('pointermove', e => {
-      if (!down) return;
-      const p = pt(e, target);
-      const lastPt = pts[pts.length - 1];
-      if (!lastPt || Math.hypot(p.x - lastPt.x, p.y - lastPt.y) >= 4) {
-        pts.push(p);
-        if (pts.length > 800) pts = capPts(pts, 400);
+    bindStroke(target, {
+      down(p) {
+        down = true;
+        next = 0;
+        load();
+        pts = [p];
+        if (goals[0] && hit(p, goals[0], 1.55)) next = 1;
+      },
+      move(p) {
+        if (!down) return;
+        const lastPt = pts[pts.length - 1];
+        if (!lastPt || Math.hypot(p.x - lastPt.x, p.y - lastPt.y) >= 3) {
+          pts.push(p);
+          if (pts.length > 800) pts = capPts(pts, 400);
+        }
+        if (!goals.length) return;
+        while (next < goals.length && hit(p, goals[next], next === 0 ? 1.55 : 1.3)) next++;
+      },
+      up() {
+        if (!down) return;
+        down = false;
+        const ok = goals.length > 0 && next >= goals.length;
+        const looped = isLoop(pts, 22, { start: pts[0] });
+        next = 0;
+        pts = [];
+        if (!ok || looped) return;
+        if (typeof root.__sukduangPattern === 'function') root.__sukduangPattern(opts.name || 'ok');
+        if (typeof opts.onHit === 'function') opts.onHit();
       }
-      if (!goals.length) return;
-      while (next < goals.length && hit(p, goals[next], next === 0 ? 1.3 : 1)) next++;
     });
-    const end = () => {
-      if (!down) return;
-      down = false;
-      const ok = goals.length > 0 && next >= goals.length;
-      // A loop around the name is the dashboard door, not a visual pattern.
-      const looped = isLoop(pts, 24, { start: pts[0] });
-      next = 0;
-      pts = [];
-      if (!ok || looped) return;
-      if (typeof root.__sukduangPattern === 'function') root.__sukduangPattern(opts.name || 'ok');
-      if (typeof opts.onHit === 'function') opts.onHit();
-    };
-    target.addEventListener('pointerup', end);
-    target.addEventListener('pointercancel', end);
   }
 
-  S.egg = { go, word: WORD, dest: DEST, watchLoop, watchHold, watchUnlock, watchPattern, pattern, letterCenter, isLoop, pt };
+  S.egg = { go, word: WORD, dest: DEST, watchLoop, watchHold, watchUnlock, watchPattern, pattern, letterCenter, isLoop, pt, bindStroke };
 })(typeof window !== 'undefined' ? window : this);

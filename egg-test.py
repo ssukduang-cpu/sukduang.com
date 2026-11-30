@@ -57,6 +57,18 @@ def trace(page, points, steps=14):
     dispatch(page, "canvas", "pointerup", last["x"], last["y"], 0)
     page.wait_for_timeout(250)
 
+def jitter(points, amp=18, seed=3, close=False):
+    import math as _m
+    out = []
+    for i, pt in enumerate(points):
+        out.append({
+            "x": pt["x"] + amp * _m.sin(i * 1.7 + seed),
+            "y": pt["y"] + amp * _m.cos(i * 1.3 + seed * 2),
+        })
+    if close and out:
+        out[-1] = {"x": out[0]["x"] + amp * 0.15, "y": out[0]["y"] - amp * 0.15}
+    return out
+
 def hits(page):
     return page.evaluate("window.__eggHits || []")
 
@@ -329,7 +341,7 @@ def main():
 
         reset_hits(lens)
         trace(lens, orbit_points(lens, ccw=True), steps=6)
-        rec("Lens: counter-clockwise loop does not open the dashboard", hits(lens) == [], str(hits(lens)))
+        rec("Lens: counter-clockwise loop also opens the dashboard", hits(lens) == ["ok"], str(hits(lens)))
 
         reset_hits(spring)
         # a small circle in the corner must not unlock
@@ -344,6 +356,138 @@ def main():
         drop.wait_for_timeout(800)
         trace(drop, drop_orbit(drop), steps=6)
         rec("Drop: clockwise loop around the letters opens the dashboard", hits(drop) == ["ok"], str(hits(drop)))
+
+        # ---- imperfect human-like traces (wobbly, not exact) ----
+        fresh = open_concept(4)
+        fresh.wait_for_timeout(400)
+        orb = orbit_points(fresh)
+        reset_hits(fresh)
+        trace(fresh, jitter(orb, 12, seed=3, close=True), steps=5)
+        rec("Ink: slightly wobbly loop (12px) opens the dashboard", hits(fresh) == ["ok"], str(hits(fresh)))
+        # new page because go() arms the egg
+        fresh2 = open_concept(4)
+        fresh2.wait_for_timeout(400)
+        reset_hits(fresh2)
+        trace(fresh2, jitter(orbit_points(fresh2), 24, seed=5, close=True), steps=5)
+        rec("Ink: rough loop (24px jitter) opens the dashboard", hits(fresh2) == ["ok"], str(hits(fresh2)))
+        field2 = open_concept(2)
+        field2.wait_for_timeout(400)
+        reset_hits(field2)
+        trace(field2, jitter(pattern_points(field2, "zee"), 22, seed=4), steps=10)
+        rec("Field: wobbly Z still fires", pattern_hits(field2) == ["zee"], str(pattern_hits(field2)))
+        rec("Field: wobbly Z does not open the dashboard", hits(field2) == [], str(hits(field2)))
+
+        # ---- iframe (the real homepage) + real touch input ----
+        def hook_iframe(pg):
+            pg.evaluate("""() => {
+              const w = document.getElementById('stage').contentWindow;
+              w.__eggHits = []; w.__patternHits = [];
+              window.__eggHits = []; window.__patternHits = [];
+              w.__sukduangEgg = function (x) { w.__eggHits.push(x || 'ok'); window.__eggHits.push(x || 'ok'); };
+              w.__sukduangPattern = function (x) { w.__patternHits.push(x || 'ok'); window.__patternHits.push(x || 'ok'); };
+            }""")
+
+        def iframe_eval(pg, js, arg=None):
+            return pg.evaluate(
+                """([js, arg]) => {
+                  const w = document.getElementById('stage').contentWindow;
+                  return w.eval('(' + js + ')')(arg);
+                }""",
+                [js, arg],
+            )
+
+        def iframe_orbit(pg, ccw=False):
+            return iframe_eval(pg, """(ccw) => {
+              const ctx = document.querySelector('canvas').getContext('2d');
+              const opts = (Sukduang.egg.probe && Sukduang.egg.probe.opts && Sukduang.egg.probe.opts()) || {};
+              if (ccw) opts.ccw = true;
+              return Sukduang.egg.pattern.orbit(ctx, innerWidth, innerHeight, opts);
+            }""", ccw)
+
+        def iframe_hits(pg):
+            return pg.evaluate("""() => {
+              const w = document.getElementById('stage').contentWindow;
+              return { egg: (w && w.__eggHits) || [], pat: (w && w.__patternHits) || [] };
+            }""")
+
+        home = ctx.new_page()
+        home.goto(f"{BASE}/index.html?concept=2", wait_until="networkidle")
+        home.wait_for_function(
+            "() => { const s=document.getElementById('stage'); return s && s.contentWindow && s.contentWindow.Sukduang && s.contentDocument.querySelector('canvas'); }",
+            timeout=8000,
+        )
+        home.wait_for_timeout(500)
+        hook_iframe(home)
+        reset_hits(home)
+        # reuse pointer dispatch into the iframe canvas
+        pts = iframe_orbit(home)
+        # dispatch inside iframe
+        def iframe_trace(pg, points, steps=6):
+            if not points:
+                return
+            iframe_eval(pg, """(a) => {
+              const [typ,x,y,buttons] = a;
+              const el = document.querySelector('canvas');
+              el.dispatchEvent(new PointerEvent(typ, { bubbles:true, cancelable:true, composed:true, pointerId:1, pointerType:'mouse', isPrimary:true, clientX:x, clientY:y, buttons, button:0 }));
+            }""", ["pointerdown", points[0]["x"], points[0]["y"], 1])
+            for a, b in zip(points, points[1:]):
+                for i in range(1, steps + 1):
+                    t = i / steps
+                    iframe_eval(pg, """(a) => {
+                      const [typ,x,y,buttons] = a;
+                      const el = document.querySelector('canvas');
+                      el.dispatchEvent(new PointerEvent(typ, { bubbles:true, cancelable:true, composed:true, pointerId:1, pointerType:'mouse', isPrimary:true, clientX:x, clientY:y, buttons, button:0 }));
+                    }""", ["pointermove", a["x"]+(b["x"]-a["x"])*t, a["y"]+(b["y"]-a["y"])*t, 1])
+            last = points[-1]
+            iframe_eval(pg, """(a) => {
+              const [typ,x,y,buttons] = a;
+              const el = document.querySelector('canvas');
+              el.dispatchEvent(new PointerEvent(typ, { bubbles:true, cancelable:true, composed:true, pointerId:1, pointerType:'mouse', isPrimary:true, clientX:x, clientY:y, buttons, button:0 }));
+            }""", ["pointerup", last["x"], last["y"], 0])
+            pg.wait_for_timeout(280)
+
+        iframe_trace(home, jitter(pts, 18, seed=6, close=True), steps=5)
+        rec("homepage iframe: wobbly loop opens the dashboard", iframe_hits(home)["egg"] == ["ok"], str(iframe_hits(home)))
+
+        # Real Chromium touch (CDP) against the homepage iframe, iPhone viewport — later in the iPhone context
+        # Also fire constructed TouchEvents on a concept page
+        def touch_trace(pg, points, steps=6):
+            ok = pg.evaluate(
+                """(points_steps) => {
+                  const points = points_steps[0], steps = points_steps[1];
+                  const el = document.querySelector('canvas');
+                  if (typeof Touch === 'undefined') return 'no-Touch';
+                  try {
+                    const fire = (typ, x, y, ending) => {
+                      const touch = new Touch({ identifier: 1, target: el, clientX: x, clientY: y, pageX: x, pageY: y, radiusX: 14, radiusY: 14, force: 0.6 });
+                      const list = ending ? [] : [touch];
+                      el.dispatchEvent(new TouchEvent(typ, { bubbles: true, cancelable: true, composed: true, touches: list, targetTouches: list, changedTouches: [touch] }));
+                    };
+                    fire('touchstart', points[0].x, points[0].y, false);
+                    for (let i = 0; i < points.length - 1; i++) {
+                      const a = points[i], b = points[i+1];
+                      for (let s = 1; s <= steps; s++) {
+                        const t = s / steps;
+                        fire('touchmove', a.x + (b.x-a.x)*t, a.y + (b.y-a.y)*t, false);
+                      }
+                    }
+                    const last = points[points.length-1];
+                    fire('touchend', last.x, last.y, true);
+                    return 'ok';
+                  } catch (e) { return String(e); }
+                }""",
+                [points, steps],
+            )
+            pg.wait_for_timeout(280)
+            return ok
+
+        tpage = open_concept(4)
+        tpage.wait_for_timeout(400)
+        reset_hits(tpage)
+        tstat = touch_trace(tpage, jitter(orbit_points(tpage), 16, seed=2, close=True), 5)
+        rec("Ink: constructed touch events can be sent", tstat in ("ok", "no-Touch"), str(tstat))
+        if tstat == "ok":
+            rec("Ink: touch-traced wobbly loop opens the dashboard", hits(tpage) == ["ok"], str(hits(tpage)) + " " + str(tstat))
 
         # ---- desktop layout still one line with margins ----
         desk = ctx.new_page()
@@ -364,6 +508,41 @@ def main():
         ipage.wait_for_timeout(400)
         trace(ipage, orbit_points(ipage), steps=6)
         rec("iPhone 15 Ink: clockwise loop opens the dashboard", hits(ipage) == ["ok"], str(hits(ipage)))
+
+        # wobbly loop on a narrow phone, plus a real CDP finger stroke through the homepage iframe
+        ipage2 = ipctx.new_page()
+        ipage2.goto(f"{BASE}/concept-4/index.html", wait_until="domcontentloaded")
+        ipage2.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+        ipage2.wait_for_timeout(400)
+        reset_hits(ipage2)
+        trace(ipage2, jitter(orbit_points(ipage2), 20, seed=8, close=True), steps=5)
+        rec("iPhone 15 Ink: rough loop opens the dashboard", hits(ipage2) == ["ok"], str(hits(ipage2)))
+
+        iphome = ipctx.new_page()
+        iphome.goto(f"{BASE}/index.html?concept=2", wait_until="networkidle")
+        iphome.wait_for_function(
+            "() => { const s=document.getElementById('stage'); return s && s.contentWindow && s.contentWindow.Sukduang && s.contentDocument.querySelector('canvas'); }",
+            timeout=8000,
+        )
+        iphome.wait_for_timeout(500)
+        hook_iframe(iphome)
+        ipts = iframe_orbit(iphome)
+        try:
+            session = iphome.context.new_cdp_session(iphome)
+            def cdp_pt(pt):
+                return {"x": pt["x"], "y": pt["y"]}
+            path = jitter(ipts, 16, seed=9, close=True)
+            session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [cdp_pt(path[0])]})
+            iphome.wait_for_timeout(20)
+            for a, b in zip(path, path[1:]):
+                for i in range(1, 6):
+                    t = i / 5
+                    session.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": a["x"]+(b["x"]-a["x"])*t, "y": a["y"]+(b["y"]-a["y"])*t}]})
+            session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            iphome.wait_for_timeout(350)
+            rec("iPhone 15 homepage: real touch wobbly loop opens the dashboard", iframe_hits(iphome)["egg"] == ["ok"], str(iframe_hits(iphome)))
+        except Exception as e:
+            rec("iPhone 15 homepage: real touch wobbly loop opens the dashboard", False, str(e))
         ipctx.close()
 
         chrome.close()
@@ -410,6 +589,35 @@ def main():
                 rec(f"iPhone {label} layout", False, str(e))
             q.close()
         wk.close()
+
+        # Dedicated WebKit iPhone context with the test hook, wobbly loop + homepage iframe
+        wk2 = p.webkit.launch(headless=True)
+        wkctx = wk2.new_context(**p.devices["iPhone 15"])
+        wkctx.add_init_script(INIT)
+        wkpg = wkctx.new_page()
+        wkpg.goto(f"{BASE}/concept-4/index.html", wait_until="domcontentloaded")
+        try:
+            wkpg.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+            wkpg.wait_for_timeout(400)
+            reset_hits(wkpg)
+            trace(wkpg, jitter(orbit_points(wkpg), 20, seed=11, close=True), steps=5)
+            rec("iPhone WebKit: rough loop opens the dashboard", hits(wkpg) == ["ok"], str(hits(wkpg)))
+        except Exception as e:
+            rec("iPhone WebKit: rough loop opens the dashboard", False, str(e))
+        wkh = wkctx.new_page()
+        wkh.goto(f"{BASE}/index.html?concept=2", wait_until="networkidle")
+        try:
+            wkh.wait_for_function(
+                "() => { const s=document.getElementById('stage'); return s && s.contentWindow && s.contentWindow.Sukduang && s.contentDocument.querySelector('canvas'); }",
+                timeout=8000,
+            )
+            wkh.wait_for_timeout(500)
+            hook_iframe(wkh)
+            iframe_trace(wkh, jitter(iframe_orbit(wkh), 18, seed=12, close=True), steps=5)
+            rec("iPhone WebKit homepage iframe: wobbly loop opens the dashboard", iframe_hits(wkh)["egg"] == ["ok"], str(iframe_hits(wkh)))
+        except Exception as e:
+            rec("iPhone WebKit homepage iframe: wobbly loop opens the dashboard", False, str(e))
+        wk2.close()
 
     print("\n==== SUMMARY ====")
     failed = [r for r in results if not r[1]]
