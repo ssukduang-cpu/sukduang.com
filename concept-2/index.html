@@ -2,21 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g4">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g4">
-<script src="../shared/theme.js?v=20261130g4"></script>
-<script src="../shared/egg.js?v=20261130g4"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g5">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g5">
+<script src="../shared/theme.js?v=20261130g5"></script>
+<script src="../shared/egg.js?v=20261130g5"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%;height:100dvh;background:var(--field);color:var(--ink);overscroll-behavior:none;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  html,body{height:100%;height:100dvh;background:var(--field);color:var(--ink);overscroll-behavior:none}
   body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
-  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
   h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   footer{position:fixed;left:0;right:0;bottom:0;padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));
     font-family:var(--sans);font-size:12px;letter-spacing:.08em;opacity:var(--footer-opacity);pointer-events:none}
@@ -168,18 +168,6 @@
   function loop() { step(); draw(); raf = requestAnimationFrame(loop); }
   function startLoop() { cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); }
 
-  let look;
-  function playField() {
-    const cx = W / 2, cy = (word && word.y0) || H / 2;
-    for (let i = 0; i < N; i++) {
-      const dx = x[i] - cx, dy = y[i] - cy, d = Math.hypot(dx, dy) + 0.001;
-      vx[i] += dx / d * (7 + Math.random() * 7);
-      vy[i] += dy / d * (7 + Math.random() * 7);
-    }
-    ptr.x = cx; ptr.y = cy; ptr.vx = 10; ptr.vy = 0; ptr.on = true; ptr.down = true; ptr.t = 1;
-    setTimeout(() => { ptr.down = false; if (ptr.on) ptr.on = false; }, 280);
-  }
-
   if (!reduce) {
     const upd = e => {
       const p = { x: e.clientX, y: e.clientY };
@@ -193,12 +181,11 @@
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
     document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
-    const boxOf = () => Sukduang.egg.wordBox(ctx, W, H, fieldOpts());
-    look = Sukduang.egg.bindLook({ box: boxOf, onPlay: playField });
-    if (!Sukduang.egg.isEmbed()) {
-      Sukduang.egg.watchHero(canvas, { current: 2, box: boxOf, onPlay: playField, keys: true });
-    }
-    Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word, opts: () => fieldOpts(), box: boxOf, speeds: () => { let s=0; for (let i=0;i<N;i++) s+=vx[i]*vx[i]+vy[i]*vy[i]; return s; } };
+    Sukduang.egg.watchPattern(canvas, {
+      points: () => Sukduang.egg.pattern.zee(ctx, W, H, fieldOpts()),
+      radius: () => Math.max(48, ((word && word.size) || Sukduang.wordLayout(ctx, W, H, fieldOpts()).size) * 0.42)
+    });
+    Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word };
   }
 
   let rt, lw = innerWidth, lh = innerHeight;
@@ -207,7 +194,7 @@
     lw = innerWidth; lh = innerHeight; build(); if (reduce) draw(); }, 150); });
 
   const ready = Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
-  ready.then(() => { build(); if (reduce) draw(); else startLoop(); if (typeof look !== 'undefined') look.report(); });
+  ready.then(() => { build(); if (reduce) draw(); else startLoop(); });
 })();
 </script>
 </body>

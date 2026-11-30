@@ -2,21 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g4">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g4">
-<script src="../shared/theme.js?v=20261130g4"></script>
-<script src="../shared/egg.js?v=20261130g4"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g5">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g5">
+<script src="../shared/theme.js?v=20261130g5"></script>
+<script src="../shared/egg.js?v=20261130g5"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%;height:100dvh;background:var(--paper);color:var(--ink);overscroll-behavior:none;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  html,body{height:100%;height:100dvh;background:var(--paper);color:var(--ink);overscroll-behavior:none}
   body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
-  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;cursor:default;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:default;user-select:none;-webkit-user-select:none}
   h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   footer{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:baseline;
     padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));font-family:var(--sans);font-size:12px;letter-spacing:.08em;pointer-events:none}
@@ -42,7 +42,7 @@
 <div class="static" aria-hidden="true"><p><span>S</span>ukduang</p></div>
 <div class="hint" id="hint">Pick them up.</div>
 <footer><small>Sukduang</small><button id="again" type="button">Drop again</button></footer>
-<script src="matter.min.js?v=20261130g4"></script>
+<script src="matter.min.js?v=20261130g5"></script>
 <script>
 (() => {
   if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
@@ -178,60 +178,21 @@
   document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : start());
   reduce.addEventListener('change', () => location.reload());
 
-  function letterBox() {
-    if (!letters.length) return null;
-    let left = Infinity, right = -Infinity, top = Infinity, bot = -Infinity;
-    for (const L of letters) {
-      left = Math.min(left, L.b.position.x);
-      right = Math.max(right, L.b.position.x);
-      top = Math.min(top, L.b.position.y);
-      bot = Math.max(bot, L.b.position.y);
-    }
-    const pad = fs * 0.6;
-    return {
-      left: left - pad, right: right + pad, top: top - pad, bot: bot + pad,
-      midX: (left + right) / 2, midY: (top + bot) / 2, size: fs, tw: right - left
-    };
-  }
-
-  function tossAll() {
-    if (grab) {
-      Composite.remove(engine.world, grab.c);
-      grab = null;
-    }
-    hint.classList.add('gone');
-    // Wait a tick so the pointer-up release handler cannot cap these velocities.
-    setTimeout(() => {
-      letters.forEach((L, i) => {
-        setTimeout(() => {
-          const out = (i - (letters.length - 1) / 2) * 2.4;
-          Body.setVelocity(L.b, {
-            x: out + (Math.random() - 0.5) * 6,
-            y: -(18 + Math.random() * 10)
-          });
-          Body.setAngularVelocity(L.b, (Math.random() - 0.5) * 0.35);
-        }, i * 55);
-      });
-    }, 16);
-  }
-
   const ready = Promise.race([
     document.fonts.load('500 100px Newsreader').catch(() => {}),
     new Promise(r => setTimeout(r, 2500))
   ]);
   ready.then(() => {
     build(); start();
-    const boxOf = () => letterBox() || Sukduang.egg.wordBox(ctx, W, H);
-    const look = Sukduang.egg.bindLook({ box: boxOf, onPlay: tossAll });
-    if (!Sukduang.egg.isEmbed()) {
-      Sukduang.egg.watchHero(canvas, { current: 1, box: boxOf, onPlay: tossAll, keys: true });
-    }
-    Sukduang.egg.probe = {
-      drop: () => letters.map(l => ({ ch: l.ch, x: l.b.position.x, y: l.b.position.y, vy: l.b.velocity.y, vx: l.b.velocity.x })),
-      floorY: () => floorY,
-      box: boxOf
-    };
-    setInterval(look.report, 400);
+    Sukduang.egg.watchPattern(canvas, {
+      points: () => {
+        if (!letters || letters.length < 8) return [];
+        const at = i => ({ x: letters[i].b.position.x, y: letters[i].b.position.y });
+        return [at(0), at(7), at(2)]; // S, then g, then k
+      },
+      radius: () => Math.max(52, fs * 0.7)
+    });
+    Sukduang.egg.probe = { drop: () => letters.map(l => ({ ch: l.ch, x: l.b.position.x, y: l.b.position.y, vy: l.b.velocity.y })) };
   });
 })();
 </script>
