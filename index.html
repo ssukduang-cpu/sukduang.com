@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Sukduang</title>
+<meta name="description" content="Sukduang">
+<meta name="theme-color" content="#161513">
+<link rel="stylesheet" href="shared/fonts.css">
+<link rel="stylesheet" href="shared/theme.css">
+<script src="shared/theme.js"></script>
+<script>Sukduang.applyPalette();</script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--paper);color:var(--ink);overscroll-behavior:none}
+  body{overflow:hidden;-webkit-tap-highlight-color:transparent}
+  iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:var(--paper)}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .cycle{position:fixed;top:max(16px,env(safe-area-inset-top));right:clamp(14px,2.4vw,32px);z-index:2;
+    display:flex;gap:4px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--ink) 16%,transparent);
+    border-radius:999px;background:color-mix(in srgb,var(--paper) 86%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .cycle button{appearance:none;-webkit-appearance:none;width:18px;height:18px;padding:0;border:0;background:transparent;
+    cursor:pointer;display:grid;place-items:center}
+  .cycle button span{width:7px;height:7px;border-radius:50%;background:var(--ink);opacity:.32;display:block;transition:opacity .2s,transform .2s}
+  .cycle button[aria-current="true"] span{opacity:.9;transform:scale(1.18)}
+  .cycle button:hover span,.cycle button:focus-visible span{opacity:.7}
+  .cycle button:focus-visible{outline:none}
+</style>
+</head>
+<body>
+<h1 class="sr">Sukduang</h1>
+<p class="sr">Each visit shows a different study of the name. Use the dots, or the number keys, to switch concepts. Press A, B or C to change palette.</p>
+<iframe id="stage" title="Sukduang" allow="accelerometer; gyroscope"></iframe>
+<nav class="cycle" aria-label="Choose a concept" id="cycle"></nav>
+<script>
+(() => {
+  const palette = Sukduang.idFromSearch();
+  const def = Sukduang.DEFAULT_PALETTE;
+  Sukduang.applyPalette(palette);
+  const order = Sukduang.ROTATION;
+  let forced = Sukduang.conceptFromSearch();
+  let current = forced || Sukduang.pickConcept();
+  if (order.indexOf(current) < 0) current = Sukduang.pickConcept();
+  if (forced) Sukduang.remember(current);
+
+  const stage = document.getElementById('stage');
+  const nav = document.getElementById('cycle');
+  nav.innerHTML = order.map((n, i) =>
+    '<button type="button" data-c="' + n + '" data-k="' + (i + 1) + '" aria-label="' + Sukduang.LABELS[n] + '"><span></span></button>'
+  ).join('');
+  const dots = [...nav.querySelectorAll('button')];
+
+  function srcFor(n) {
+    const q = ['embed=1'];
+    if (palette !== def) q.unshift('palette=' + encodeURIComponent(palette));
+    return 'concept-' + n + '/index.html?' + q.join('&');
+  }
+  function show(n, manual) {
+    if (order.indexOf(n) < 0) return;
+    current = n;
+    if (manual) Sukduang.remember(n);
+    stage.src = srcFor(n);
+    dots.forEach(b => b.setAttribute('aria-current', Number(b.dataset.c) === n ? 'true' : 'false'));
+    try {
+      const u = new URL(location.href);
+      if (palette === def) u.searchParams.delete('palette');
+      else u.searchParams.set('palette', palette);
+      if (manual || forced) u.searchParams.set('concept', n);
+      else u.searchParams.delete('concept');
+      history.replaceState(null, '', u.pathname + u.search);
+    } catch (e) {}
+  }
+
+  dots.forEach(b => b.addEventListener('click', () => show(Number(b.dataset.c), true)));
+
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    const idx = order.indexOf(current);
+    if (k >= '1' && k <= String(order.length)) { show(order[Number(k) - 1], true); e.preventDefault(); }
+    else if (k === 'ArrowRight' || k === 'n' || k === 'N') { show(order[(idx + 1) % order.length], true); e.preventDefault(); }
+    else if (k === 'ArrowLeft') { show(order[(idx - 1 + order.length) % order.length], true); e.preventDefault(); }
+    else if (k === 'a' || k === 'A' || k === 'b' || k === 'B' || k === 'c' || k === 'C') {
+      const next = k.toLowerCase();
+      if (next === palette) return;
+      const u = new URL(location.href);
+      if (next === def) u.searchParams.delete('palette');
+      else u.searchParams.set('palette', next);
+      u.searchParams.set('concept', String(current));
+      location.search = u.search;
+    }
+  });
+
+  show(current, !!forced);
+})();
+</script>
+</body>
+</html>

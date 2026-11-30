@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<title>Sukduang</title>
+<meta name="description" content="Sukduang">
+<meta name="theme-color" content="#161513">
+<link rel="stylesheet" href="../shared/fonts.css">
+<link rel="stylesheet" href="../shared/theme.css">
+<script src="../shared/theme.js"></script>
+<script>Sukduang.applyPalette();</script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--field);color:var(--ink);overscroll-behavior:none}
+  body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+  h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  footer{position:fixed;left:0;right:0;bottom:0;padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));
+    font-family:var(--sans);font-size:12px;letter-spacing:.08em;opacity:var(--footer-opacity);pointer-events:none}
+  .hint{position:fixed;top:clamp(20px,3.2vw,44px);left:clamp(20px,3.2vw,44px);font-family:var(--sans);font-style:normal;font-size:13px;letter-spacing:.06em;
+    opacity:var(--hint-opacity);transition:opacity 1.2s;pointer-events:none}
+  .hint.gone{opacity:0}
+  .static{display:none}
+  .calm canvas,.calm .hint{display:none}
+  .calm .static{display:grid;place-items:center;position:fixed;inset:0}
+  .static p{font-weight:500;font-size:clamp(52px,14vw,210px);line-height:1;letter-spacing:var(--word-tracking);text-align:center}
+  html.preview footer,html.preview .hint{display:none}
+</style>
+</head>
+<body>
+<h1>Sukduang</h1>
+<canvas id="c" aria-hidden="true"></canvas>
+<div class="static" aria-hidden="true"><p>Sukduang</p></div>
+<div class="hint" id="hint">Stir it.</div>
+<footer>Sukduang</footer>
+<script>
+(() => {
+  if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const NAME = 'Sukduang';
+  const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+  const ptr = { x: 0, y: 0, px: 0, py: 0, on: false, down: false };
+  let stirred = false, lastImpulse = 0;
+
+  let W, H, dpr, nx, ny, N, raf = 0;
+  let u, v, u0, v0, d, d0, tgt, p, div;
+  const ITER = 8, VISCOSITY = 0.00007, DIFF = 0.000004, REST = 0.028;
+  const IX = (i, j) => i + j * N;
+
+  function alloc(a, b) {
+    nx = a; ny = b; N = nx + 2;
+    const s = (nx + 2) * (ny + 2);
+    u = new Float32Array(s); v = new Float32Array(s);
+    u0 = new Float32Array(s); v0 = new Float32Array(s);
+    d = new Float32Array(s); d0 = new Float32Array(s);
+    tgt = new Float32Array(s); p = new Float32Array(s); div = new Float32Array(s);
+  }
+
+  function setBnd(b, x) {
+    for (let i = 1; i <= nx; i++) {
+      x[IX(i, 0)] = b === 2 ? -x[IX(i, 1)] : x[IX(i, 1)];
+      x[IX(i, ny + 1)] = b === 2 ? -x[IX(i, ny)] : x[IX(i, ny)];
+    }
+    for (let j = 1; j <= ny; j++) {
+      x[IX(0, j)] = b === 1 ? -x[IX(1, j)] : x[IX(1, j)];
+      x[IX(nx + 1, j)] = b === 1 ? -x[IX(nx, j)] : x[IX(nx, j)];
+    }
+    x[IX(0, 0)] = 0.5 * (x[IX(1, 0)] + x[IX(0, 1)]);
+    x[IX(0, ny + 1)] = 0.5 * (x[IX(1, ny + 1)] + x[IX(0, ny)]);
+    x[IX(nx + 1, 0)] = 0.5 * (x[IX(nx, 0)] + x[IX(nx + 1, 1)]);
+    x[IX(nx + 1, ny + 1)] = 0.5 * (x[IX(nx, ny + 1)] + x[IX(nx + 1, ny)]);
+  }
+
+  function linSolve(b, x, x0, a, c) {
+    const inv = 1 / c;
+    for (let k = 0; k < ITER; k++) {
+      for (let j = 1; j <= ny; j++) {
+        const row = j * N;
+        for (let i = 1; i <= nx; i++) {
+          const idx = row + i;
+          x[idx] = (x0[idx] + a * (x[idx - 1] + x[idx + 1] + x[idx - N] + x[idx + N])) * inv;
+        }
+      }
+      setBnd(b, x);
+    }
+  }
+
+  function diffuse(b, x, x0, diff, dt) {
+    const a = dt * diff * nx * ny;
+    linSolve(b, x, x0, a, 1 + 4 * a);
+  }
+
+  function advect(b, dest, src, uu, vv, dt) {
+    const dtx = dt * nx, dty = dt * ny;
+    for (let j = 1; j <= ny; j++) {
+      for (let i = 1; i <= nx; i++) {
+        const idx = IX(i, j);
+        let x = i - dtx * uu[idx], y = j - dty * vv[idx];
+        if (x < 0.5) x = 0.5; else if (x > nx + 0.5) x = nx + 0.5;
+        if (y < 0.5) y = 0.5; else if (y > ny + 0.5) y = ny + 0.5;
+        const i0 = x | 0, i1 = i0 + 1, j0 = y | 0, j1 = j0 + 1;
+        const s1 = x - i0, s0 = 1 - s1, t1 = y - j0, t0 = 1 - t1;
+        dest[idx] = s0 * (t0 * src[IX(i0, j0)] + t1 * src[IX(i0, j1)]) +
+                    s1 * (t0 * src[IX(i1, j0)] + t1 * src[IX(i1, j1)]);
+      }
+    }
+    setBnd(b, dest);
+  }
+
+  function project(uu, vv, pp, dv) {
+    for (let j = 1; j <= ny; j++) {
+      for (let i = 1; i <= nx; i++) {
+        const idx = IX(i, j);
+        dv[idx] = -0.5 * (uu[IX(i + 1, j)] - uu[IX(i - 1, j)] + vv[IX(i, j + 1)] - vv[IX(i, j - 1)]) / Math.max(nx, ny);
+        pp[idx] = 0;
+      }
+    }
+    setBnd(0, dv); setBnd(0, pp);
+    linSolve(0, pp, dv, 1, 4);
+    const s = 0.5 * Math.max(nx, ny);
+    for (let j = 1; j <= ny; j++) {
+      for (let i = 1; i <= nx; i++) {
+        const idx = IX(i, j);
+        uu[idx] -= s * (pp[IX(i + 1, j)] - pp[IX(i - 1, j)]);
+        vv[idx] -= s * (pp[IX(i, j + 1)] - pp[IX(i, j - 1)]);
+      }
+    }
+    setBnd(1, uu); setBnd(2, vv);
+  }
+
+  function step(dt) {
+    // swap: u0 holds prev vel after we copy
+    u0.set(u); v0.set(v); d0.set(d);
+    diffuse(1, u, u0, VISCOSITY, dt);
+    diffuse(2, v, v0, VISCOSITY, dt);
+    project(u, v, p, div);
+    u0.set(u); v0.set(v);
+    advect(1, u, u0, u0, v0, dt);
+    advect(2, v, v0, u0, v0, dt);
+    project(u, v, p, div);
+    d0.set(d);
+    diffuse(0, d, d0, DIFF, dt);
+    d0.set(d);
+    advect(0, d, d0, u, v, dt);
+    const idle = !ptr.down && (performance.now() - lastImpulse > 280);
+    const rest = idle ? 0.09 : REST;
+    for (let i = 0, n = d.length; i < n; i++) {
+      d[i] += (tgt[i] - d[i]) * rest;
+      if (d[i] < 0) d[i] = 0;
+      if (idle) { u[i] *= 0.9; v[i] *= 0.9; }
+    }
+  }
+
+  const crisp = document.createElement('canvas'), cctx = crisp.getContext('2d');
+  const fluidBuf = document.createElement('canvas');
+  const settledBuf = document.createElement('canvas');
+  const maskBuf = document.createElement('canvas');
+
+  function paintCrisp() {
+    crisp.width = canvas.width; crisp.height = canvas.height;
+    cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cctx.clearRect(0, 0, W, H);
+    Sukduang.paintWordmark(cctx, W, H, Sukduang.colors().ink);
+  }
+
+  function stamp() {
+    const off = document.createElement('canvas');
+    off.width = nx; off.height = ny;
+    const o = off.getContext('2d');
+    o.clearRect(0, 0, nx, ny);
+    Sukduang.paintWordmark(o, nx, ny, '#fff');
+    const px = o.getImageData(0, 0, nx, ny).data;
+    tgt.fill(0); d.fill(0);
+    for (let j = 1; j <= ny; j++) for (let i = 1; i <= nx; i++) {
+      const a = px[((j - 1) * nx + (i - 1)) * 4 + 3] / 255;
+      tgt[IX(i, j)] = a;
+      d[IX(i, j)] = a;
+    }
+    paintCrisp();
+  }
+
+  function hexRgb(hex) {
+    const h = hex.replace('#', '');
+    const n = parseInt(h, 16);
+    return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  }
+
+  const imgF = { data: null, nx: 0, ny: 0 };
+  const imgS = { data: null, nx: 0, ny: 0 };
+  function draw() {
+    const C = Sukduang.colors();
+    const [ir, ig, ib] = hexRgb(C.ink);
+    const [ar, ag, ab] = hexRgb(C.accent);
+    if (!imgF.data || imgF.nx !== nx || imgF.ny !== ny) {
+      imgF.data = ctx.createImageData(nx, ny);
+      imgS.data = ctx.createImageData(nx, ny);
+      imgF.nx = imgS.nx = nx; imgF.ny = imgS.ny = ny;
+    }
+    const pf = imgF.data.data, ps = imgS.data.data;
+    let k = 0, maxDistu = 0;
+    for (let j = 1; j <= ny; j++) {
+      for (let i = 1; i <= nx; i++) {
+        const idx = IX(i, j);
+        let dens = d[idx]; if (dens < 0) dens = 0; if (dens > 1) dens = 1;
+        const diff = Math.abs(dens - tgt[idx]);
+        const spd = Math.sqrt(u[idx] * u[idx] + v[idx] * v[idx]);
+        let distu = (diff - 0.16) / 0.28;
+        if (distu < 0) distu = 0; if (distu > 1) distu = 1;
+        const sd = (spd - 0.025) / 0.10;
+        if (sd > distu) distu = sd > 1 ? 1 : sd;
+        distu = distu * distu * (3 - 2 * distu);
+        if (distu > maxDistu) maxDistu = distu;
+        const gold = spd > 0.02 ? Math.min(0.7, spd * 14) : 0;
+        const r = ir + (ar - ir) * gold, g = ig + (ag - ig) * gold, b = ib + (ab - ib) * gold;
+        const aF = Math.round(255 * dens * distu);
+        pf[k] = r; pf[k+1] = g; pf[k+2] = b; pf[k+3] = aF;
+        const aS = Math.round(255 * (1 - distu));
+        ps[k] = 255; ps[k+1] = 255; ps[k+2] = 255; ps[k+3] = aS;
+        k += 4;
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = C.field; ctx.fillRect(0, 0, W, H);
+    // At rest (and once the stir settles), draw the sharp wordmark only.
+    if (maxDistu < 0.08) {
+      if (stirred) {
+        d.set(tgt); d0.set(tgt);
+        u.fill(0); v.fill(0); u0.fill(0); v0.fill(0);
+        stirred = false;
+      }
+      ctx.drawImage(crisp, 0, 0, W, H);
+      return;
+    }
+    fluidBuf.width = nx; fluidBuf.height = ny;
+    settledBuf.width = nx; settledBuf.height = ny;
+    fluidBuf.getContext('2d').putImageData(imgF.data, 0, 0);
+    settledBuf.getContext('2d').putImageData(imgS.data, 0, 0);
+    // soft ink only where the fluid is disturbed
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(fluidBuf, 0, 0, W, H);
+    // crisp wordmark, masked to settled regions
+    maskBuf.width = canvas.width; maskBuf.height = canvas.height;
+    const mx = maskBuf.getContext('2d');
+    mx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    mx.clearRect(0, 0, W, H);
+    mx.drawImage(crisp, 0, 0, W, H);
+    mx.globalCompositeOperation = 'destination-in';
+    mx.imageSmoothingEnabled = true;
+    mx.drawImage(settledBuf, 0, 0, W, H);
+    mx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(maskBuf, 0, 0, W, H);
+  }
+
+  function addForce() {
+    if (!ptr.on && !ptr.down) return;
+    const vx = (ptr.x - ptr.px) / Math.max(W, 1);
+    const vy = (ptr.y - ptr.py) / Math.max(H, 1);
+    const sp = Math.hypot(vx, vy);
+    if (sp < 0.0004 && !ptr.down) return;
+    stirred = true; lastImpulse = performance.now();
+    const cx = ptr.x / W * nx, cy = ptr.y / H * ny;
+    const rad = ptr.down ? 16 : 12;
+    const amp = (ptr.down ? 28 : 18) * Math.min(sp * 80, 2.4);
+    const swirl = amp * 0.35;
+    const r2 = rad * rad;
+    for (let j = Math.max(1, (cy - rad) | 0); j <= Math.min(ny, (cy + rad) | 0); j++) {
+      for (let i = Math.max(1, (cx - rad) | 0); i <= Math.min(nx, (cx + rad) | 0); i++) {
+        const dx = i - cx, dy = j - cy, dd = dx * dx + dy * dy;
+        if (dd > r2) continue;
+        const f = 1 - dd / r2;
+        const idx = IX(i, j);
+        u[idx] += (vx * nx * amp + -dy * swirl * 0.15) * f * f;
+        v[idx] += (vy * ny * amp + dx * swirl * 0.15) * f * f;
+      }
+    }
+  }
+
+  function build() {
+    W = innerWidth; H = innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    const cell = Math.max(6, Math.sqrt(W * H) / 190);
+    alloc(Math.max(40, Math.round(W / cell)), Math.max(28, Math.round(H / cell)));
+    u.fill(0); v.fill(0);
+    stamp();
+  }
+
+  function staticWord() {
+    const C = Sukduang.colors();
+    W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = C.field; ctx.fillRect(0, 0, W, H);
+    Sukduang.paintWordmark(ctx, W, H, C.ink);
+  }
+
+  if (reduce.matches) {
+    document.documentElement.classList.add('calm');
+    Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
+      .then(staticWord);
+    return;
+  }
+
+  let last = 0, acc = 0;
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    acc += Math.min(34, t - last); last = t;
+    addForce();
+    ptr.px = ptr.x; ptr.py = ptr.y;
+    if (stirred) {
+      while (acc >= 1000 / 60) { step(1 / 60); acc -= 1000 / 60; }
+    } else {
+      acc = 0;
+    }
+    draw();
+  }
+  const start = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); };
+
+  canvas.addEventListener('pointerdown', e => {
+    ptr.on = true; ptr.down = true; ptr.x = ptr.px = e.clientX; ptr.y = ptr.py = e.clientY;
+    canvas.setPointerCapture(e.pointerId); hint.classList.add('gone'); e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!ptr.on) { ptr.px = e.clientX; ptr.py = e.clientY; }
+    ptr.x = e.clientX; ptr.y = e.clientY; ptr.on = true;
+  });
+  const up = e => { ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
+
+  let rt, lw = innerWidth, lh = innerHeight;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+    if (Math.abs(innerWidth - lw) < 30 && Math.abs(innerHeight - lh) < 120) return;
+    lw = innerWidth; lh = innerHeight; build(); }, 150); });
+  document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : start());
+  reduce.addEventListener('change', () => location.reload());
+
+  Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
+    .then(() => { build(); start(); });
+})();
+</script>
+</body>
+</html>

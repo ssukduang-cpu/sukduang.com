@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<title>Sukduang</title>
+<meta name="description" content="Sukduang">
+<meta name="theme-color" content="#161513">
+<link rel="stylesheet" href="../shared/fonts.css">
+<link rel="stylesheet" href="../shared/theme.css">
+<script src="../shared/theme.js"></script>
+<script>Sukduang.applyPalette();</script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--paper);color:var(--ink);overscroll-behavior:none}
+  body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;cursor:none}
+  h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  footer{position:fixed;left:0;right:0;bottom:0;padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));
+    font-family:var(--sans);font-size:12px;letter-spacing:.08em;opacity:var(--footer-opacity);pointer-events:none}
+  .hint{position:fixed;top:clamp(20px,3.2vw,44px);left:clamp(20px,3.2vw,44px);font-family:var(--sans);font-style:normal;font-size:13px;letter-spacing:.06em;
+    opacity:var(--hint-opacity);transition:opacity 1.2s;pointer-events:none}
+  .hint.gone{opacity:0}
+  .static{display:none}
+  .calm canvas,.calm .hint{display:none}
+  .calm .static{display:grid;place-items:center;position:fixed;inset:0}
+  .static p{font-weight:500;font-size:clamp(52px,14vw,210px);line-height:1;letter-spacing:var(--word-tracking);text-align:center}
+  html.preview footer,html.preview .hint{display:none}
+  .calm canvas{cursor:default}
+</style>
+</head>
+<body>
+<h1>Sukduang</h1>
+<canvas id="c" aria-hidden="true"></canvas>
+<div class="static" aria-hidden="true"><p>Sukduang</p></div>
+<div class="hint" id="hint">Look through it.</div>
+<footer>Sukduang</footer>
+<script>
+(() => {
+  if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const NAME = 'Sukduang', FONT = Sukduang.TYPE.serif;
+  const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+  const buf = document.createElement('canvas'), bctx = buf.getContext('2d');
+  const ptr = { x: 0, y: 0, on: false };
+  const lens = { x: 0, y: 0, vx: 0, vy: 0, r: 120, ready: false };
+  let W, H, dpr, fs, raf = 0, dirty = true;
+
+  function typeset(c, w, h) {
+    const C = Sukduang.colors();
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = C.paper; c.fillRect(0, 0, w, h);
+    Sukduang.paintWordmark(c, w, h, C.ink);
+  }
+
+  function build() {
+    W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = buf.width = Math.round(W * dpr);
+    canvas.height = buf.height = Math.round(H * dpr);
+    typeset(bctx, W, H);
+    dirty = true;
+    lens.r = Math.max(90, Math.min(W, H) * 0.18);
+    if (!lens.ready) { lens.x = W * 0.58; lens.y = H * 0.5; lens.ready = true; }
+    else { lens.x = Math.min(W - 8, Math.max(8, lens.x)); lens.y = Math.min(H - 8, Math.max(8, lens.y)); }
+  }
+
+  function sample(sx, sy) {
+    // clamp and read from buffer (device pixels)
+    let x = sx * dpr, y = sy * dpr;
+    if (x < 0) x = 0; else if (x >= buf.width) x = buf.width - 1;
+    if (y < 0) y = 0; else if (y >= buf.height) y = buf.height - 1;
+    return bctx.getImageData(x, y, 1, 1).data; // too slow if used per pixel!
+  }
+
+  let srcData = null, srcW = 0;
+  function grabSource() {
+    srcData = bctx.getImageData(0, 0, buf.width, buf.height).data;
+    srcW = buf.width;
+  }
+
+  function getSrc(sx, sy) {
+    let x = sx * dpr, y = sy * dpr;
+    if (x < 0) x = 0; else if (x > buf.width - 1) x = buf.width - 1;
+    if (y < 0) y = 0; else if (y > buf.height - 1) y = buf.height - 1;
+    const x0 = Math.min(buf.width - 2, x | 0), y0 = Math.min(buf.height - 2, y | 0);
+    const fx = x - x0, fy = y - y0;
+    const i00 = (y0 * srcW + x0) * 4, i10 = i00 + 4, i01 = i00 + srcW * 4, i11 = i01 + 4;
+    const mix = (a, b, t) => a + (b - a) * t;
+    const r = mix(mix(srcData[i00], srcData[i10], fx), mix(srcData[i01], srcData[i11], fx), fy);
+    const g = mix(mix(srcData[i00+1], srcData[i10+1], fx), mix(srcData[i01+1], srcData[i11+1], fx), fy);
+    const b = mix(mix(srcData[i00+2], srcData[i10+2], fx), mix(srcData[i01+2], srcData[i11+2], fx), fy);
+    return [r, g, b];
+  }
+
+  function draw() {
+    const C = Sukduang.colors();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(buf, 0, 0, W, H);
+    const R = lens.r, lx = lens.x, ly = lens.y;
+    const pad = Math.ceil(R) + 2;
+    const x0 = Math.max(0, (lx - pad) | 0), y0 = Math.max(0, (ly - pad) | 0);
+    const x1 = Math.min(W, Math.ceil(lx + pad)), y1 = Math.min(H, Math.ceil(ly + pad));
+    const w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0) return;
+    if (!srcData) grabSource();
+    const out = ctx.createImageData(w, h);
+    const pix = out.data;
+    for (let py = 0; py < h; py++) {
+      for (let px_ = 0; px_ < w; px_++) {
+        const x = x0 + px_, y = y0 + py;
+        const dx = x - lx, dy = y - ly, r2 = dx * dx + dy * dy;
+        if (r2 >= R * R) continue;
+        const n = Math.sqrt(r2) / R;
+        const k = 1 - 0.42 * (1 - n * n);
+        const col = getSrc(lx + dx * k, ly + dy * k);
+        const i = (py * w + px_) * 4;
+        pix[i] = col[0]; pix[i + 1] = col[1]; pix[i + 2] = col[2]; pix[i + 3] = 255;
+      }
+    }
+    // clip the square of pixels to a circle by putting it then stroking the glass
+    const tmp = lensBuf;
+    tmp.width = out.width; tmp.height = out.height;
+    const tctx = tmp.getContext('2d');
+    tctx.putImageData(out, 0, 0);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(lx, ly, R - 0.5, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(tmp, x0, y0, w, h);
+    ctx.restore();
+
+    // glass rim + highlight
+    ctx.save();
+    if (C.glow) { ctx.shadowColor = C.accent; ctx.shadowBlur = 10; }
+    ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2);
+    ctx.strokeStyle = C.accent; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.arc(lx, ly, R - 1.4, -Math.PI * 0.95, -Math.PI * 0.4);
+    ctx.strokeStyle = 'rgba(255,248,230,.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+    // a clear disc: just a soft highlight, no dark marble vignette
+    const g = ctx.createRadialGradient(lx - R * 0.32, ly - R * 0.38, R * 0.05, lx, ly, R);
+    g.addColorStop(0, 'rgba(255,248,230,0.16)');
+    g.addColorStop(0.45, 'rgba(255,248,230,0.02)');
+    g.addColorStop(1, 'rgba(255,248,230,0)');
+    ctx.beginPath(); ctx.arc(lx, ly, R - 1, 0, Math.PI * 2);
+    ctx.fillStyle = g; ctx.fill();
+    ctx.restore();
+  }
+  const lensBuf = document.createElement('canvas');
+
+  if (reduce.matches) {
+    document.documentElement.classList.add('calm');
+    canvas.style.cursor = 'default';
+    Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
+      .then(() => { build(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.drawImage(buf, 0, 0, W, H); });
+    return;
+  }
+
+  const K = 0.13, DAMP = 0.2;
+  function sim() {
+    const tx = ptr.on ? ptr.x : lens.x, ty = ptr.on ? ptr.y : lens.y;
+    lens.vx += (tx - lens.x) * K;
+    lens.vy += (ty - lens.y) * K;
+    lens.vx *= (1 - DAMP); lens.vy *= (1 - DAMP);
+    lens.x += lens.vx; lens.y += lens.vy;
+  }
+
+  let last = 0, acc = 0;
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    acc += Math.min(34, t - last); last = t;
+    while (acc >= 1000 / 60) { sim(); acc -= 1000 / 60; }
+    draw();
+  }
+  const start = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); };
+
+  canvas.addEventListener('pointerdown', e => {
+    ptr.on = true; ptr.x = e.clientX; ptr.y = e.clientY;
+    canvas.setPointerCapture(e.pointerId); hint.classList.add('gone'); e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.on = true; hint.classList.add('gone'); });
+  const up = e => { if (e.pointerType !== 'mouse') ptr.on = false; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ptr.on = false; });
+
+  let rt, lw = innerWidth, lh = innerHeight;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+    if (Math.abs(innerWidth - lw) < 30 && Math.abs(innerHeight - lh) < 120) return;
+    lw = innerWidth; lh = innerHeight; srcData = null; build(); }, 150); });
+  document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : start());
+  reduce.addEventListener('change', () => location.reload());
+
+  Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
+    .then(() => { build(); grabSource(); start(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<title>Sukduang</title>
+<meta name="description" content="Sukduang">
+<meta name="theme-color" content="#161513">
+<link rel="stylesheet" href="../shared/fonts.css">
+<link rel="stylesheet" href="../shared/theme.css">
+<script src="../shared/theme.js"></script>
+<script>Sukduang.applyPalette();</script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--paper);color:var(--ink);overscroll-behavior:none}
+  body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+  h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  footer{position:fixed;left:0;right:0;bottom:0;padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));
+    font-family:var(--sans);font-size:12px;letter-spacing:.08em;opacity:var(--footer-opacity);pointer-events:none}
+  .hint{position:fixed;top:clamp(20px,3.2vw,44px);left:clamp(20px,3.2vw,44px);font-family:var(--sans);font-style:normal;font-size:13px;letter-spacing:.06em;
+    opacity:var(--hint-opacity);transition:opacity 1.2s;pointer-events:none}
+  .hint.gone{opacity:0}
+  .static{display:none}
+  .calm canvas,.calm .hint{display:none}
+  .calm .static{display:grid;place-items:center;position:fixed;inset:0}
+  .static p{font-weight:500;font-size:clamp(52px,14vw,210px);line-height:1;letter-spacing:var(--word-tracking);text-align:center}
+  html.preview footer,html.preview .hint{display:none}
+</style>
+</head>
+<body>
+<h1>Sukduang</h1>
+<canvas id="c" aria-hidden="true"></canvas>
+<div class="static" aria-hidden="true"><p>Sukduang</p></div>
+<div class="hint" id="hint">Toss a letter.</div>
+<footer>Sukduang</footer>
+<script>
+(() => {
+  if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const NAME = 'Sukduang', FONT = Sukduang.TYPE.serif;
+  const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+  const hint = document.getElementById('hint');
+  const ptr = { x: 0, y: 0, vx: 0, vy: 0, on: false, grab: null };
+  let W, H, dpr, fs, L = [], raf = 0;
+
+  // Stiff, well-damped springs: one or two overshoots, then a hard settle. Not floaty.
+  const K = 0.16, DAMP = 0.20, AK = 0.18, AD = 0.24, R_INFLUENCE = 160;
+
+  function build() {
+    W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = Sukduang.wordFont(100); Sukduang.track(ctx, 0);
+    const gl = [...NAME].map(ch => {
+      const m = ctx.measureText(ch);
+      return { ch, l: m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, a: m.actualBoundingBoxAscent, d: m.actualBoundingBoxDescent, adv: m.width };
+    });
+    const em = (gl.reduce((s, g) => s + g.l + g.r, 0) + 8 * (gl.length - 1)) / 100;
+    fs = Math.min(W * (W < 640 ? 0.88 : 0.78) / em, H * 0.32, 280);
+    const k = fs / 100, gap = fs * 0.08;
+    const total = gl.reduce((s, g) => s + (g.l + g.r) * k, 0) + gap * (gl.length - 1);
+    let cx = (W - total) / 2;
+    const base = H * 0.52;
+    L = gl.map(g => {
+      const w = (g.l + g.r) * k, h = (g.a + g.d) * k;
+      const x = cx + w / 2, y = base;
+      cx += w + gap;
+      return {
+        ch: g.ch, homeX: x, homeY: y, x, y, vx: 0, vy: 0, angle: 0, av: 0,
+        w, h, ox: (g.r - g.l) * k / 2, oy: (g.d - g.a) * k / 2
+      };
+    });
+    ptr.grab = null;
+  }
+
+  function step() {
+    const infl = Math.max(120, Math.min(W, H) * 0.2);
+    for (const el of L) {
+      if (ptr.grab && ptr.grab.el === el) {
+        const tx = ptr.x - ptr.grab.ox, ty = ptr.y - ptr.grab.oy;
+        el.vx += (tx - el.x) * 0.32;
+        el.vy += (ty - el.y) * 0.32;
+        el.vx *= 0.72; el.vy *= 0.72;
+      } else {
+        el.vx += (el.homeX - el.x) * K;
+        el.vy += (el.homeY - el.y) * K;
+        if (ptr.on) {
+          const dx = el.x - ptr.x, dy = el.y - ptr.y, dist = Math.hypot(dx, dy) + 0.001;
+          if (dist < infl) {
+            const f = (1 - dist / infl); const f2 = f * f * 2.4;
+            el.vx += dx / dist * f2 + ptr.vx * f * 0.18;
+            el.vy += dy / dist * f2 + ptr.vy * f * 0.18;
+          }
+        }
+        el.vx *= (1 - DAMP); el.vy *= (1 - DAMP);
+      }
+      el.x += el.vx; el.y += el.vy;
+      const lean = Math.max(-0.55, Math.min(0.55, (el.x - el.homeX) * 0.006 + el.vx * 0.035));
+      el.av += (lean - el.angle) * AK - el.av * AD;
+      el.angle += el.av;
+      // snap to rest when settled, so the word is perfectly still
+      if (!ptr.grab || ptr.grab.el !== el) {
+        if (Math.hypot(el.x - el.homeX, el.y - el.homeY) < 0.2 && Math.hypot(el.vx, el.vy) < 0.2 && Math.abs(el.angle) < 0.004) {
+          el.x = el.homeX; el.y = el.homeY; el.vx = 0; el.vy = 0; el.angle = 0; el.av = 0;
+        }
+      }
+    }
+    // soft neighbour collisions, one pass
+    for (let i = 0; i < L.length - 1; i++) {
+      const a = L[i], b = L[i + 1];
+      const min = (a.w + b.w) * 0.46;
+      const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.001;
+      if (dist < min && Math.abs(dy) < (a.h + b.h) * 0.4) {
+        const push = (min - dist) * 0.35, nx = dx / dist, ny = dy / dist;
+        if (!ptr.grab || ptr.grab.el !== a) { a.x -= nx * push; a.y -= ny * push * 0.4; }
+        if (!ptr.grab || ptr.grab.el !== b) { b.x += nx * push; b.y += ny * push * 0.4; }
+      }
+    }
+    ptr.vx *= 0.8; ptr.vy *= 0.8;
+  }
+
+  function draw() {
+    const C = Sukduang.colors();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = C.paper; ctx.fillRect(0, 0, W, H);
+    ctx.font = Sukduang.wordFont(fs); Sukduang.track(ctx, 0);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    for (const el of L) {
+      const held = ptr.grab && ptr.grab.el === el;
+      const hot = held || (el.vx * el.vx + el.vy * el.vy) > 4;
+      ctx.save();
+      ctx.translate(el.x, el.y); ctx.rotate(el.angle);
+      if (hot && C.glow) { ctx.shadowColor = C.accent; ctx.shadowBlur = 16; }
+      ctx.fillStyle = hot ? C.accent : C.ink;
+      ctx.fillText(el.ch, -el.ox, -el.oy);
+      ctx.restore();
+    }
+  }
+
+  if (reduce.matches) {
+    document.documentElement.classList.add('calm');
+    return;
+  }
+
+  let last = 0, acc = 0;
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    acc += Math.min(34, t - last); last = t;
+    while (acc >= 1000 / 60) { step(); acc -= 1000 / 60; }
+    draw();
+  }
+  const start = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); };
+
+  function hit(p) {
+    let best = null, bd = 1e9;
+    for (const el of L) {
+      const d = Math.hypot(el.x - p.x, el.y - p.y);
+      const reach = Math.max(el.w, el.h) * 0.7 + 16;
+      if (d < reach && d < bd) { bd = d; best = el; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    const p = { x: e.clientX, y: e.clientY };
+    ptr.x = p.x; ptr.y = p.y; ptr.on = true; ptr.vx = 0; ptr.vy = 0;
+    const el = hit(p);
+    if (el) {
+      ptr.grab = { el, ox: p.x - el.x, oy: p.y - el.y };
+      canvas.style.cursor = 'grabbing';
+      canvas.setPointerCapture(e.pointerId);
+    }
+    hint.classList.add('gone');
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = { x: e.clientX, y: e.clientY };
+    if (ptr.on) { ptr.vx = ptr.vx * 0.4 + (p.x - ptr.x) * 0.6; ptr.vy = ptr.vy * 0.4 + (p.y - ptr.y) * 0.6; }
+    ptr.x = p.x; ptr.y = p.y; ptr.on = true;
+    if (!ptr.grab) canvas.style.cursor = hit(p) ? 'grab' : 'default';
+  });
+  function release(e) {
+    if (ptr.grab) {
+      const el = ptr.grab.el, sp = Math.hypot(el.vx, el.vy);
+      if (sp > 42) { el.vx = el.vx / sp * 42; el.vy = el.vy / sp * 42; }
+      ptr.grab = null; canvas.style.cursor = 'grab';
+    }
+    if (e.pointerType !== 'mouse') ptr.on = false;
+  }
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('pointerleave', () => { if (!ptr.grab) ptr.on = false; });
+
+  let rt, lw = innerWidth, lh = innerHeight;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+    if (Math.abs(innerWidth - lw) < 30 && Math.abs(innerHeight - lh) < 120) return;
+    lw = innerWidth; lh = innerHeight; build(); }, 150); });
+  document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : start());
+  reduce.addEventListener('change', () => location.reload());
+
+  Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
+    .then(() => { build(); start(); });
+})();
+</script>
+</body>
+</html>

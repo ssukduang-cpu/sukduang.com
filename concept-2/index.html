@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<title>Sukduang</title>
+<meta name="description" content="Sukduang">
+<meta name="theme-color" content="#161513">
+<link rel="stylesheet" href="../shared/fonts.css">
+<link rel="stylesheet" href="../shared/theme.css">
+<script src="../shared/theme.js"></script>
+<script>Sukduang.applyPalette();</script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--field);color:var(--ink);overscroll-behavior:none}
+  body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+  h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  footer{position:fixed;left:0;right:0;bottom:0;padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));
+    font-family:var(--sans);font-size:12px;letter-spacing:.08em;opacity:var(--footer-opacity);pointer-events:none}
+  html.preview footer{display:none}
+</style>
+</head>
+<body>
+<h1>Sukduang</h1>
+<canvas id="c" aria-hidden="true"></canvas>
+<footer>Sukduang</footer>
+<script>
+(() => {
+  if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const NAME = 'Sukduang', FONT = Sukduang.TYPE.serif;
+  const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+  let W, H, dpr, N, hx, hy, x, y, vx, vy, rad, S, R, raf = 0, tick = 0;
+  const ptr = { x: -999, y: -999, vx: 0, vy: 0, down: false, on: false, t: 0 };
+
+  function layoutText(m, size, lines) {          // draw the name into mask ctx m
+    m.font = Sukduang.wordFont(size); Sukduang.track(m, size); m.textAlign = 'center'; m.textBaseline = 'middle';
+    m.lineJoin = 'round'; m.lineWidth = S * 0.9; m.fillStyle = m.strokeStyle = '#000';
+    const lh = size * 0.92, y0 = H / 2 - (lines.length - 1) * lh / 2 - size * 0.04;
+    lines.forEach((t, i) => { m.strokeText(t, W / 2, y0 + i * lh); m.fillText(t, W / 2, y0 + i * lh); });
+  }
+
+  function build() {
+    W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    S = Math.max(6, Math.sqrt(W * H / 9500));       // grid spacing: ~9.5k dots whatever the screen
+    R = Math.max(90, Math.min(W, H) * 0.17);        // pointer influence radius
+
+    const mc = document.createElement('canvas'); mc.width = W; mc.height = H;
+    const m = mc.getContext('2d', { willReadFrequently: true });
+    const portrait = W / H < 0.85;
+    let lines = [NAME], size;
+    m.font = Sukduang.wordFont(100); Sukduang.track(m, 100);
+    if (portrait) { lines = ['Suk', 'duang']; size = Math.min(W * 0.95 / (m.measureText('duang').width / 100), H * 0.2); }
+    else size = Math.min(W * 0.84 / (m.measureText(NAME).width / 100), H * 0.42);
+    layoutText(m, size, lines);
+    const px = m.getImageData(0, 0, W, H).data;
+
+    const hxs = [], hys = [];
+    for (let gy = S / 2; gy < H; gy += S) for (let gx = S / 2; gx < W; gx += S) {
+      const jx = gx + (Math.random() - 0.5) * S * 0.55, jy = gy + (Math.random() - 0.5) * S * 0.55;
+      const ix = Math.min(W - 1, Math.max(0, jx | 0)), iy = Math.min(H - 1, Math.max(0, jy | 0));
+      if (px[(iy * W + ix) * 4 + 3] > 8) continue;  // keep the name as negative space
+      hxs.push(jx); hys.push(jy);
+    }
+    N = hxs.length;
+    hx = Float32Array.from(hxs); hy = Float32Array.from(hys);
+    x = new Float32Array(N); y = new Float32Array(N); vx = new Float32Array(N); vy = new Float32Array(N); rad = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      rad[i] = S * (0.11 + Math.random() * 0.09);
+      if (reduce) { x[i] = hx[i]; y[i] = hy[i]; }
+      else { // start scattered, then drift home so the name resolves out of the noise
+        x[i] = Math.random() * W; y[i] = Math.random() * H;
+      }
+    }
+  }
+
+  function step() {
+    tick++;
+    const t = tick * 0.012;
+    const active = ptr.on;
+    const R2 = R * R;
+    for (let i = 0; i < N; i++) {
+      // home with a slow, barely-there swell
+      const tx = hx[i] + Math.sin(t + hy[i] * 0.013) * S * 0.12;
+      const ty = hy[i] + Math.cos(t * 0.9 + hx[i] * 0.011) * S * 0.12;
+      vx[i] += (tx - x[i]) * 0.028; vy[i] += (ty - y[i]) * 0.028;
+      if (active) {
+        const dx = x[i] - ptr.x, dy = y[i] - ptr.y, d2 = dx * dx + dy * dy;
+        if (d2 < R2) {
+          const d = Math.sqrt(d2) + 0.001, f = 1 - d / R, f2 = f * f;
+          const push = (ptr.down ? 2.6 : 1.1) * f2;
+          vx[i] += dx / d * push + ptr.vx * f2 * 0.22;   // push away + get dragged along (fluid-ish)
+          vy[i] += dy / d * push + ptr.vy * f2 * 0.22;
+        }
+      }
+      vx[i] *= 0.875; vy[i] *= 0.875;
+      x[i] += vx[i]; y[i] += vy[i];
+    }
+    ptr.vx *= 0.85; ptr.vy *= 0.85;
+  }
+
+  function draw() {
+    const C = Sukduang.colors();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = C.field; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = C.dot; ctx.globalAlpha = 0.88; ctx.beginPath();
+    const hot = [];
+    const stirring = ptr.on;
+    for (let i = 0; i < N; i++) {
+      const s = vx[i] * vx[i] + vy[i] * vy[i];
+      if (stirring && s > 1.6) { hot.push(i); continue; }
+      ctx.moveTo(x[i] + rad[i], y[i]); ctx.arc(x[i], y[i], rad[i], 0, 6.2832);
+    }
+    ctx.fill(); ctx.globalAlpha = 1;
+    if (hot.length) {
+      ctx.save();
+      ctx.fillStyle = C.accent;
+      if (C.glow) { ctx.shadowColor = C.accent; ctx.shadowBlur = 14; }
+      ctx.beginPath();
+      for (const i of hot) { const r = rad[i] * 1.15; ctx.moveTo(x[i] + r, y[i]); ctx.arc(x[i], y[i], r, 0, 6.2832); }
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function loop() { step(); draw(); raf = requestAnimationFrame(loop); }
+  function startLoop() { cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); }
+
+  if (!reduce) {
+    const upd = e => {
+      const p = { x: e.clientX, y: e.clientY };
+      if (ptr.on) { ptr.vx = ptr.vx * 0.5 + (p.x - ptr.x) * 0.5; ptr.vy = ptr.vy * 0.5 + (p.y - ptr.y) * 0.5; ptr.t = 1; }
+      else ptr.t = 0;
+      ptr.x = p.x; ptr.y = p.y; ptr.on = true;
+    };
+    canvas.addEventListener('pointerdown', e => { ptr.on = false; upd(e); ptr.down = true; ptr.on = true; canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
+    canvas.addEventListener('pointermove', upd);
+    const up = e => { ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
+    document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
+  }
+
+  let rt, lw = innerWidth, lh = innerHeight;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+    if (Math.abs(innerWidth - lw) < 30 && Math.abs(innerHeight - lh) < 120) return; // ignore mobile URL-bar jiggle
+    lw = innerWidth; lh = innerHeight; build(); if (reduce) draw(); }, 150); });
+
+  const ready = Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
+  ready.then(() => { build(); if (reduce) draw(); else startLoop(); });
+})();
+</script>
+</body>
+</html>

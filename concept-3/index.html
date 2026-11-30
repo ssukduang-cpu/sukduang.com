@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<title>Sukduang</title>
+<meta name="description" content="Sukduang">
+<meta name="theme-color" content="#161513">
+<link rel="stylesheet" href="../shared/fonts.css">
+<link rel="stylesheet" href="../shared/theme.css">
+<script src="../shared/theme.js"></script>
+<script>Sukduang.applyPalette();</script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--paper);color:var(--ink);overscroll-behavior:none}
+  body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+  h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  footer{position:fixed;left:0;right:0;bottom:0;padding:0 clamp(20px,3.2vw,44px) max(22px,env(safe-area-inset-bottom));
+    font-family:var(--sans);font-size:12px;letter-spacing:.08em;opacity:var(--footer-opacity);pointer-events:none}
+  .static{display:none}
+  .calm canvas{display:none}
+  .calm .static{display:grid;place-items:center;position:fixed;inset:0}
+  .static p{font-weight:600;font-size:clamp(48px,13vw,200px);line-height:1;letter-spacing:-.02em}
+  html.preview footer{display:none}
+</style>
+</head>
+<body>
+<h1>Sukduang</h1>
+<canvas id="c" aria-hidden="true"></canvas>
+<div class="static" aria-hidden="true"><p>Sukduang</p></div>
+<footer>Sukduang</footer>
+<script>
+(() => {
+  if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { document.documentElement.classList.add('calm'); return; }
+
+  const NAME = 'Sukduang', FONT = Sukduang.TYPE.serif;
+  const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+  let W, H, dpr, fs, railY, pts = [], cons = [], L = [], ropes = [], raf = 0;
+  const G = { x: 0, y: 0.55 };
+  const ptr = { x: 0, y: 0, vx: 0, vy: 0, on: false, grab: null, ox: 0, oy: 0 };
+  const SEG = 7, ITER = 18;
+
+  const P = (x, y) => { const p = { x, y, px: x, py: y }; pts.push(p); return p; };
+  const link = (a, b, k = 1) => cons.push({ a, b, len: Math.hypot(a.x - b.x, a.y - b.y), k });
+
+  function build() {
+    W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    pts = []; cons = []; L = []; ropes = [];
+
+    ctx.font = `600 100px ${FONT}`;
+    const gl = [...NAME].map(ch => { const m = ctx.measureText(ch); return { ch, l: m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, a: m.actualBoundingBoxAscent, d: m.actualBoundingBoxDescent, adv: m.width }; });
+    const em = (gl.reduce((s, g) => s + g.l + g.r, 0) + 7 * (gl.length - 1)) / 100;   // width of the name at 100px, gaps included
+    fs = Math.min(W * (W < 640 ? 0.86 : 0.76) / em, H * 0.3, 280);
+    const k = fs / 100, gap = fs * 0.07;
+    const totalW = gl.reduce((s, g) => s + (g.l + g.r) * k, 0) + gap * (gl.length - 1);
+    railY = Math.max(36, H * 0.1);
+    const maxA = Math.max(...gl.map(g => g.a)) * k;
+    const baseY = railY + Math.max(fs * 0.9, H * (W < 640 ? 0.3 : 0.2)) + maxA;
+    let cx = (W - totalW) / 2;
+
+    gl.forEach((g, i) => {
+      const w = (g.l + g.r) * k, h = (g.a + g.d) * k, pad = fs * 0.02;
+      const bw = w + pad * 2, bh = h + pad * 2, left = cx - pad;
+      // every letter shares one baseline; each hangs from its own height so the word reads straight
+      const top = baseY - g.a * k - pad, wave = Math.sin(i * 0.9) * fs * 0.35;   // start mid-swing
+      const tl = P(left + wave, top), tr = P(left + bw + wave, top), br = P(left + bw + wave, top + bh), bl = P(left + wave, top + bh);
+      link(tl, tr); link(tr, br); link(br, bl); link(bl, tl); link(tl, br); link(tr, bl);
+      const rs = [];
+      [[tl, left], [tr, left + bw]].forEach(([corner, ax]) => {
+        let prev = { x: ax, y: railY, pin: true }, chain = [prev];
+        for (let s = 1; s <= SEG; s++) {
+          const f = s / SEG, p = P(ax + (corner.x - ax) * f, railY + (corner.y - railY) * f);
+          link(prev, p, 1); prev = p; chain.push(p);
+        }
+        link(prev, corner, 1); chain.push(corner); rs.push(chain);
+      });
+      ropes.push(...rs);
+      L.push({ ch: g.ch, tl, tr, br, bl, w: bw, h: bh, ox: (g.r - g.l) * k / 2, oy: (g.d - g.a) * k / 2, cx: 0, cy: 0, ang: 0 });
+      cx += w + gap;
+    });
+    ptr.grab = null;
+  }
+
+  function pose(l) {
+    l.cx = (l.tl.x + l.br.x) / 2; l.cy = (l.tl.y + l.br.y) / 2;
+    l.ang = Math.atan2(l.tr.y - l.tl.y, l.tr.x - l.tl.x);
+  }
+
+  function simulate() {
+    for (const p of pts) {
+      const vx = (p.x - p.px) * 0.992, vy = (p.y - p.py) * 0.988;
+      p.px = p.x; p.py = p.y; p.x += vx + G.x; p.y += vy + G.y;
+    }
+    // hover = a gust: pointer motion nudges letters it passes through
+    if (ptr.on && !ptr.grab) {
+      const sp = Math.hypot(ptr.vx, ptr.vy);
+      if (sp > 0.5) for (const l of L) {
+        pose(l);
+        if (Math.abs(l.cx - ptr.x) < l.w * 0.75 + 12 && Math.abs(l.cy - ptr.y) < l.h * 0.75 + 12) {
+          const f = Math.min(sp, 40) * 0.045;
+          for (const c of [l.tl, l.tr, l.br, l.bl]) { c.px -= ptr.vx / sp * f; c.py -= ptr.vy / sp * f * 0.6; }
+        }
+      }
+    }
+    if (ptr.grab) {          // drag the whole letter by the point you picked up
+      const g = ptr.grab, l = g.l; pose(l);
+      const c = Math.cos(l.ang), s = Math.sin(l.ang);
+      const wx = l.cx + g.ox * c - g.oy * s, wy = l.cy + g.ox * s + g.oy * c;
+      let dx = (ptr.x - wx) * 0.35, dy = (ptr.y - wy) * 0.35;
+      const m = Math.hypot(dx, dy); if (m > 28) { dx *= 28 / m; dy *= 28 / m; }
+      for (const q of [l.tl, l.tr, l.br, l.bl]) { q.x += dx; q.y += dy; }
+    }
+    // neighbours clack against each other instead of ghosting through
+      for (let i = 0; i < L.length - 1; i++) {
+        const a = L[i], b = L[i + 1]; pose(a); pose(b);
+        const min = (a.w + b.w) / 2 * 0.94, dx = b.cx - a.cx;
+        if (Math.abs(b.cy - a.cy) < (a.h + b.h) / 2 * 0.8 && dx < min) {
+          const push = (min - dx) * 0.2;
+          for (const q of [a.tl, a.tr, a.br, a.bl]) q.x -= push;
+          for (const q of [b.tl, b.tr, b.br, b.bl]) q.x += push;
+        }
+      }
+    for (let it = 0; it < ITER; it++) {
+      for (const c of cons) {
+        const a = c.a, b = c.b;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6, diff = (d - c.len) / d * 0.5 * c.k;
+        if (a.pin) { b.x -= dx * diff * 2; b.y -= dy * diff * 2; }
+        else { a.x += dx * diff; a.y += dy * diff; b.x -= dx * diff; b.y -= dy * diff; }
+      }
+    }
+    ptr.vx *= 0.8; ptr.vy *= 0.8;
+  }
+
+  function draw() {
+    const C = Sukduang.colors();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = C.paper; ctx.fillRect(0, 0, W, H);
+    // rail
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.moveTo(W * 0.04, railY); ctx.lineTo(W * 0.96, railY); ctx.stroke(); ctx.globalAlpha = 1;
+    // threads
+    ctx.save();
+    ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.lineJoin = 'round';
+    if (C.glow) { ctx.shadowColor = C.accent; ctx.shadowBlur = 6; }
+    for (const r of ropes) {
+      ctx.beginPath(); ctx.moveTo(r[0].x, r[0].y);
+      for (let i = 1; i < r.length; i++) ctx.lineTo(r[i].x, r[i].y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = C.accent;
+    for (const r of ropes) { ctx.beginPath(); ctx.arc(r[0].x, r[0].y, 2.4, 0, 6.2832); ctx.fill(); }
+    ctx.restore();
+    // letters
+    ctx.font = `600 ${fs}px ${FONT}`; ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    for (const l of L) {
+      pose(l);
+      ctx.save(); ctx.translate(l.cx, l.cy); ctx.rotate(l.ang);
+      ctx.fillText(l.ch, -l.ox, -l.oy);
+      ctx.fillStyle = C.accent; ctx.beginPath(); ctx.arc(-l.w * 0.38, -l.h / 2 + 1, 2.4, 0, 6.2832); ctx.arc(l.w * 0.38, -l.h / 2 + 1, 2.4, 0, 6.2832); ctx.fill(); ctx.fillStyle = C.ink;
+      ctx.restore();
+    }
+  }
+
+  let last = 0, acc = 0;
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    acc += Math.min(34, t - last); last = t;
+    while (acc >= 1000 / 60) { simulate(); acc -= 1000 / 60; }
+    draw();
+  }
+  const start = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); };
+
+  /* pointer */
+  const at = e => ({ x: e.clientX, y: e.clientY });
+  canvas.addEventListener('pointerdown', e => {
+    const p = at(e); ptr.x = p.x; ptr.y = p.y; ptr.on = true;
+    askTilt();
+    let best = null, bd = 1e9;
+    for (const l of L) { pose(l); const d = Math.hypot(l.cx - p.x, l.cy - p.y); if (d < bd) { bd = d; best = l; } }
+    if (best && bd < Math.max(best.w, best.h) * 0.9 + 14) {
+      const c = Math.cos(-best.ang), s = Math.sin(-best.ang), dx = p.x - best.cx, dy = p.y - best.cy;
+      ptr.grab = { l: best, ox: dx * c - dy * s, oy: dx * s + dy * c };
+      canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing';
+    }
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = at(e);
+    if (ptr.on) { ptr.vx = ptr.vx * 0.4 + (p.x - ptr.x) * 0.6; ptr.vy = ptr.vy * 0.4 + (p.y - ptr.y) * 0.6; }
+    ptr.x = p.x; ptr.y = p.y; ptr.on = true;
+  });
+  const up = e => { ptr.grab = null; canvas.style.cursor = ''; if (e.pointerType !== 'mouse') ptr.on = false; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerleave', () => { if (!ptr.grab) ptr.on = false; });
+
+  /* device tilt: gravity leans with the phone (iOS asks permission on first tap) */
+  let tilt = false;
+  function onTilt(e) {
+    if (e.gamma == null) return;
+    const ang = (screen.orientation && screen.orientation.angle) || 0;
+    const g = ang === 90 ? -e.beta : ang === 270 ? e.beta : e.gamma;
+    G.x = Math.max(-1, Math.min(1, Math.sin((g || 0) * Math.PI / 180) * 1.6)) * 0.45;
+  }
+  function askTilt() {
+    if (tilt) return; tilt = true;
+    const D = window.DeviceOrientationEvent;
+    if (D && typeof D.requestPermission === 'function') D.requestPermission().then(r => { if (r === 'granted') addEventListener('deviceorientation', onTilt); }).catch(() => {});
+  }
+  if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') addEventListener('deviceorientation', onTilt);
+
+  let rt, lw = innerWidth, lh = innerHeight;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+    if (Math.abs(innerWidth - lw) < 30 && Math.abs(innerHeight - lh) < 120) return;
+    lw = innerWidth; lh = innerHeight; build(); }, 150); });
+  document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : start());
+
+  Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))]).then(() => { build(); start(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+/* Default: Ember (c). Harbour (a) and Quarry (b) via ?palette=. */
+:root{
+  --paper:#161513;
+  --ink:#E6DCC8;
+  --accent:#D4C08A;
+  --field:#11100E;
+  --dot:#E6DCC8;
+  --hint-opacity:0.8;
+  --footer-opacity:0.72;
+  --hairline:0.42;
+  --rule:0.55;
+}
+html{background:var(--paper);color:var(--ink);color-scheme:dark}
