@@ -7,14 +7,14 @@
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g5">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g5">
-<script src="../shared/theme.js?v=20261130g5"></script>
-<script src="../shared/egg.js?v=20261130g5"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g6">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g6">
+<script src="../shared/theme.js?v=20261130g6"></script>
+<script src="../shared/egg.js?v=20261130g6"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%;height:100dvh;background:var(--field);color:var(--ink);overscroll-behavior:none}
+  html,body{height:100%;background:var(--field);color:var(--ink);overscroll-behavior:none}
   body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
   h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -332,11 +332,13 @@
   const up = e => { ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
-  Sukduang.egg.watchPattern(canvas, {
-    points: () => Sukduang.egg.pattern.ell(ctx, W, H),
-    radius: () => Math.max(48, Sukduang.wordLayout(ctx, W, H).size * 0.42)
-  });
-  Sukduang.egg.probe = { size: () => ({ W, H }) };
+  function inkHeart() {
+    const L = Sukduang.wordLayout(ctx, W, H);
+    const y = L.lines.length === 1 ? L.y0 : L.y0 + L.lh / 2;
+    return { x: W / 2, y, r: Math.max(48, Math.min(W, H) * 0.09) };
+  }
+  Sukduang.egg.watchHold(canvas, { ms: 1800, at: inkHeart });
+  Sukduang.egg.probe = { heart: () => inkHeart() };
 
   let rt, lw = innerWidth, lh = innerHeight;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {

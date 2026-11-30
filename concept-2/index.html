@@ -7,14 +7,14 @@
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g5">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g5">
-<script src="../shared/theme.js?v=20261130g5"></script>
-<script src="../shared/egg.js?v=20261130g5"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g6">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g6">
+<script src="../shared/theme.js?v=20261130g6"></script>
+<script src="../shared/egg.js?v=20261130g6"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%;height:100dvh;background:var(--field);color:var(--ink);overscroll-behavior:none}
+  html,body{height:100%;background:var(--field);color:var(--ink);overscroll-behavior:none}
   body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
   h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -37,15 +37,10 @@
   let word = null, phone = false, lN = 0, lx, ly, lrad;
   const ptr = { x: -999, y: -999, vx: 0, vy: 0, down: false, on: false, t: 0 };
 
-  function layoutText(m, L) {          // draw the name into mask ctx m
+  function layoutText(m, L) {
     m.font = Sukduang.wordFont(L.size); Sukduang.track(m, L.size); m.textAlign = 'center'; m.textBaseline = 'middle';
     m.lineJoin = 'round'; m.lineWidth = S * 0.9; m.fillStyle = m.strokeStyle = '#000';
     L.lines.forEach((t, i) => { m.strokeText(t, W / 2, L.y0 + i * L.lh); m.fillText(t, W / 2, L.y0 + i * L.lh); });
-  }
-
-  function fieldOpts() {
-    phone = Math.min(W, H) < 700;
-    return { stack: phone && W / H < 0.85 };
   }
 
   function paintWord(ctx, color, alpha) {
@@ -62,14 +57,14 @@
   function build() {
     W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    const opts = fieldOpts();
+    phone = Math.min(W, H) < 700;
     S = Math.sqrt(W * H / 9500);                    // ~9.5k dots on large screens (desktop unchanged)
-    if (phone) S = Math.max(S, Math.min(W, H) * 0.036); // roomier dots on phones
+    if (phone) S = Math.max(S, Math.min(W, H) * 0.028); // slightly roomier on phones so the one-line name stays open
     R = Math.max(90, Math.min(W, H) * 0.17);        // pointer influence radius
 
     const mc = document.createElement('canvas'); mc.width = W; mc.height = H;
     const m = mc.getContext('2d', { willReadFrequently: true });
-    word = Sukduang.wordLayout(m, W, H, opts);
+    word = Sukduang.wordLayout(m, W, H);
     layoutText(m, word);
     const px = m.getImageData(0, 0, W, H).data;
 
@@ -91,11 +86,11 @@
       }
     }
 
-    // On small screens, fill the letterforms with finer dots (plus a faint sand
-    // fill in draw) so the name stays legible when field spacing is larger than a stem.
+    // On a phone the one-line wordmark is smaller, so fill the letterforms with
+    // finer dots plus a faint sand fill so the name stays legible.
     lN = 0; lx = ly = lrad = null;
     if (phone) {
-      const sL = Math.max(3.2, word.size * 0.052);
+      const sL = Math.max(2.6, word.size * 0.048);
       const lxs = [], lys = [], lrs = [];
       for (let gy = sL / 2; gy < H; gy += sL) for (let gx = sL / 2; gx < W; gx += sL) {
         const jx = gx + (Math.random() - 0.5) * sL * 0.45, jy = gy + (Math.random() - 0.5) * sL * 0.45;
@@ -181,10 +176,7 @@
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
     document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
-    Sukduang.egg.watchPattern(canvas, {
-      points: () => Sukduang.egg.pattern.zee(ctx, W, H, fieldOpts()),
-      radius: () => Math.max(48, ((word && word.size) || Sukduang.wordLayout(ctx, W, H, fieldOpts()).size) * 0.42)
-    });
+    Sukduang.egg.watchLoop(canvas, { minR: () => Math.max(70, Math.min(W, H) * 0.12) });
     Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word };
   }
 
