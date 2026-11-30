@@ -178,6 +178,43 @@
   document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : start());
   reduce.addEventListener('change', () => location.reload());
 
+  function letterBox() {
+    if (!letters.length) return null;
+    let left = Infinity, right = -Infinity, top = Infinity, bot = -Infinity;
+    for (const L of letters) {
+      left = Math.min(left, L.b.position.x);
+      right = Math.max(right, L.b.position.x);
+      top = Math.min(top, L.b.position.y);
+      bot = Math.max(bot, L.b.position.y);
+    }
+    const pad = fs * 0.6;
+    return {
+      left: left - pad, right: right + pad, top: top - pad, bot: bot + pad,
+      midX: (left + right) / 2, midY: (top + bot) / 2, size: fs, tw: right - left
+    };
+  }
+
+  function tossAll() {
+    if (grab) {
+      Composite.remove(engine.world, grab.c);
+      grab = null;
+    }
+    hint.classList.add('gone');
+    // Wait a tick so the pointer-up release handler cannot cap these velocities.
+    setTimeout(() => {
+      letters.forEach((L, i) => {
+        setTimeout(() => {
+          const out = (i - (letters.length - 1) / 2) * 2.4;
+          Body.setVelocity(L.b, {
+            x: out + (Math.random() - 0.5) * 6,
+            y: -(18 + Math.random() * 10)
+          });
+          Body.setAngularVelocity(L.b, (Math.random() - 0.5) * 0.35);
+        }, i * 55);
+      });
+    }, 16);
+  }
+
   const ready = Promise.race([
     document.fonts.load('500 100px Newsreader').catch(() => {}),
     new Promise(r => setTimeout(r, 2500))
@@ -185,14 +222,20 @@
   ready.then(() => {
     build(); start();
     Sukduang.egg.watchPattern(canvas, {
+      name: 'drop',
       points: () => {
         if (!letters || letters.length < 8) return [];
         const at = i => ({ x: letters[i].b.position.x, y: letters[i].b.position.y });
         return [at(0), at(7), at(2)]; // S, then g, then k
       },
-      radius: () => Math.max(52, fs * 0.7)
+      radius: () => Math.max(52, fs * 0.7),
+      onHit: tossAll
     });
-    Sukduang.egg.probe = { drop: () => letters.map(l => ({ ch: l.ch, x: l.b.position.x, y: l.b.position.y, vy: l.b.velocity.y })) };
+    Sukduang.egg.watchUnlock(canvas, { box: letterBox });
+    Sukduang.egg.probe = {
+      drop: () => letters.map(l => ({ ch: l.ch, x: l.b.position.x, y: l.b.position.y, vy: l.b.velocity.y, vx: l.b.velocity.x })),
+      floorY: () => floorY
+    };
   });
 })();
 </script>

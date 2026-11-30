@@ -182,10 +182,12 @@
     canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
     document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
     Sukduang.egg.watchPattern(canvas, {
+      name: 'zee',
       points: () => Sukduang.egg.pattern.zee(ctx, W, H, fieldOpts()),
       radius: () => Math.max(48, ((word && word.size) || Sukduang.wordLayout(ctx, W, H, fieldOpts()).size) * 0.42)
     });
-    Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word };
+    Sukduang.egg.watchUnlock(canvas, { box: () => Sukduang.egg.pattern.wordBox(ctx, W, H, fieldOpts()) });
+    Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word, opts: () => fieldOpts() };
   }
 
   let rt, lw = innerWidth, lh = innerHeight;

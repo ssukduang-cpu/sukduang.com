@@ -14,7 +14,9 @@ PORT = 8770
 BASE = f"http://127.0.0.1:{PORT}"
 INIT = """
 window.__eggHits = [];
+window.__patternHits = [];
 window.__sukduangEgg = function (x) { window.__eggHits.push(x || 'ok'); };
+window.__sukduangPattern = function (x) { window.__patternHits.push(x || 'ok'); };
 """
 
 def serve():
@@ -58,8 +60,11 @@ def trace(page, points, steps=14):
 def hits(page):
     return page.evaluate("window.__eggHits || []")
 
+def pattern_hits(page):
+    return page.evaluate("window.__patternHits || []")
+
 def reset_hits(page):
-    page.evaluate("window.__eggHits = []")
+    page.evaluate("window.__eggHits = []; window.__patternHits = []")
 
 def pattern_points(page, name):
     return page.evaluate(
@@ -170,7 +175,8 @@ def main():
 
         pts = pattern_points(field, "zee")
         trace(field, pts)
-        rec("Field: draw a Z across the word", hits(field) == ["ok"], str(hits(field)) + " pts=" + str(pts))
+        rec("Field: draw a Z across the word", pattern_hits(field) == ["zee"], str(pattern_hits(field)) + " pts=" + str(pts))
+        rec("Field Z does not open the dashboard", hits(field) == [], str(hits(field)))
 
         # ---- Ink: L ----
         ink = open_concept(4)
@@ -187,8 +193,10 @@ def main():
             ink.wait_for_timeout(12)
         dispatch(ink, "canvas", "pointerup", 120, 40, 0)
         rec("Ink scribble in the corner does not fire", hits(ink) == [], str(hits(ink)))
+        reset_hits(ink)
         trace(ink, pts)
-        rec("Ink: draw an L around the word", hits(ink) == ["ok"], str(hits(ink)))
+        rec("Ink: draw an L around the word", pattern_hits(ink) == ["ell"], str(pattern_hits(ink)))
+        rec("Ink L does not open the dashboard", hits(ink) == [], str(hits(ink)))
 
         # ---- Lens: V ----
         lens = open_concept(5)
@@ -206,8 +214,10 @@ def main():
         dispatch(lens, "canvas", "pointerup", pts[2]["x"], pts[0]["y"], 0)
         lens.wait_for_timeout(200)
         rec("Lens straight swipe does not fire", hits(lens) == [], str(hits(lens)))
+        reset_hits(lens)
         trace(lens, pts)
-        rec("Lens: draw a V under the word", hits(lens) == ["ok"], str(hits(lens)))
+        rec("Lens: draw a V under the word", pattern_hits(lens) == ["vee"], str(pattern_hits(lens)))
+        rec("Lens V does not open the dashboard", hits(lens) == [], str(hits(lens)))
 
         # ---- Spring: N ----
         spring = open_concept(6)
@@ -221,8 +231,10 @@ def main():
         spring.wait_for_timeout(200)
         rec("Spring yanking g does not fire", hits(spring) == [], str(hits(spring)))
         pts = pattern_points(spring, "en")
+        reset_hits(spring)
         trace(spring, pts)
-        rec("Spring: draw an N across the word", hits(spring) == ["ok"], str(hits(spring)))
+        rec("Spring: draw an N across the word", pattern_hits(spring) == ["en"], str(pattern_hits(spring)))
+        rec("Spring N does not open the dashboard", hits(spring) == [], str(hits(spring)))
 
         # ---- Drop: S, then g, then k (after letters land) ----
         drop = open_concept(1)
@@ -252,8 +264,86 @@ def main():
         # genuine: S → g → k, re-read positions
         letters = drop.evaluate("Sukduang.egg.probe.drop()")
         pts = [letters[0], letters[7], letters[2]]
+        reset_hits(drop)
+        before = drop.evaluate("Sukduang.egg.probe.drop()")
         trace(drop, pts, steps=18)
-        rec("Drop: trace S, then g, then k", hits(drop) == ["ok"], str(hits(drop)))
+        rec("Drop: trace S, then g, then k", pattern_hits(drop) == ["drop"], str(pattern_hits(drop)))
+        rec("Drop S-g-k does not open the dashboard", hits(drop) == [], str(hits(drop)))
+        drop.wait_for_timeout(700)
+        after = drop.evaluate("Sukduang.egg.probe.drop()")
+        tossed = 0
+        for a, b in zip(before, after):
+            speed = ((b.get("vx") or 0) ** 2 + (b.get("vy") or 0) ** 2) ** 0.5
+            lifted = (a.get("y") or 0) - (b.get("y") or 0)
+            if speed > 3 or lifted > 8:
+                tossed += 1
+        rec("Drop tosses several letters, not just S", tossed >= 5, f"tossed={tossed} after={after}")
+
+        # ---- unlock: clockwise loop around the name, not a visual pattern ----
+        def orbit_points(page, ccw=False):
+            return page.evaluate(
+                """(ccw) => {
+                  const canvas = document.querySelector('canvas');
+                  const ctx = canvas.getContext('2d');
+                  const opts = (Sukduang.egg.probe && Sukduang.egg.probe.opts && Sukduang.egg.probe.opts()) || {};
+                  if (ccw) opts.ccw = true;
+                  return Sukduang.egg.pattern.orbit(ctx, innerWidth, innerHeight, opts);
+                }""",
+                ccw,
+            )
+
+        def drop_orbit(page, ccw=False):
+            return page.evaluate(
+                """(ccw) => {
+                  const letters = Sukduang.egg.probe.drop();
+                  let left = Infinity, right = -Infinity, top = Infinity, bot = -Infinity;
+                  for (const L of letters) {
+                    left = Math.min(left, L.x); right = Math.max(right, L.x);
+                    top = Math.min(top, L.y); bot = Math.max(bot, L.y);
+                  }
+                  const cx = (left + right) / 2, cy = (top + bot) / 2;
+                  const maxX = Math.min(cx - 8, innerWidth - cx - 8);
+                  const maxY = Math.min(cy - 8, innerHeight - cy - 8);
+                  const rx = Math.min(maxX, (right - left) / 2 + 70);
+                  const ry = Math.min(maxY, (bot - top) / 2 + 70);
+                  const pts = [];
+                  const n = 48;
+                  const dir = ccw ? -1 : 1;
+                  for (let i = 0; i <= n; i++) {
+                    const a = -Math.PI / 2 + dir * (i / n) * Math.PI * 2;
+                    pts.push({ x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry });
+                  }
+                  return pts;
+                }""",
+                ccw,
+            )
+
+        reset_hits(ink)
+        trace(ink, orbit_points(ink), steps=6)
+        rec("Ink: clockwise loop around the name opens the dashboard", hits(ink) == ["ok"], str(hits(ink)))
+        rec("Ink: clockwise loop is not a visual pattern", pattern_hits(ink) == [], str(pattern_hits(ink)))
+
+        reset_hits(field)
+        trace(field, orbit_points(field), steps=6)
+        rec("Field: clockwise loop around the name opens the dashboard", hits(field) == ["ok"], str(hits(field)))
+
+        reset_hits(lens)
+        trace(lens, orbit_points(lens, ccw=True), steps=6)
+        rec("Lens: counter-clockwise loop does not open the dashboard", hits(lens) == [], str(hits(lens)))
+
+        reset_hits(spring)
+        # a small circle in the corner must not unlock
+        cx, cy, r = 80, 80, 28
+        small = [{"x": cx + r * __import__("math").cos(-1.5708 + i / 48 * 6.2832),
+                  "y": cy + r * __import__("math").sin(-1.5708 + i / 48 * 6.2832)} for i in range(49)]
+        trace(spring, small, steps=2)
+        rec("Spring: small corner loop does not open the dashboard", hits(spring) == [], str(hits(spring)))
+
+        reset_hits(drop)
+        # letters may still be tumbling; wait for them to settle a bit
+        drop.wait_for_timeout(800)
+        trace(drop, drop_orbit(drop), steps=6)
+        rec("Drop: clockwise loop around the letters opens the dashboard", hits(drop) == ["ok"], str(hits(drop)))
 
         # ---- desktop layout still one line with margins ----
         desk = ctx.new_page()
@@ -263,6 +353,18 @@ def main():
         rec("desktop wordmark is one line", info["lines"] == ["Sukduang"], str(info))
         rec("desktop wordmark has side margins", info["width"] < info["w"] * 0.9, str(info))
         rec("desktop word size still capped near previous", 200 <= info["size"] <= 280, str(info))
+
+        # iPhone 15 viewport (Chromium): the unlock loop still works on a narrow phone
+        iphone_kw = {k: v for k, v in p.devices["iPhone 15"].items() if k != "default_browser_type"}
+        ipctx = chrome.new_context(**iphone_kw)
+        ipctx.add_init_script(INIT)
+        ipage = ipctx.new_page()
+        ipage.goto(f"{BASE}/concept-4/index.html", wait_until="domcontentloaded")
+        ipage.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+        ipage.wait_for_timeout(400)
+        trace(ipage, orbit_points(ipage), steps=6)
+        rec("iPhone 15 Ink: clockwise loop opens the dashboard", hits(ipage) == ["ok"], str(hits(ipage)))
+        ipctx.close()
 
         chrome.close()
 

@@ -185,9 +185,11 @@
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ptr.on = false; });
   Sukduang.egg.watchPattern(canvas, {
+    name: 'vee',
     points: () => Sukduang.egg.pattern.vee(ctx, W, H),
     radius: () => Math.max(48, Sukduang.wordLayout(ctx, W, H).size * 0.42)
   });
+  Sukduang.egg.watchUnlock(canvas, { box: () => Sukduang.egg.pattern.wordBox(ctx, W, H) });
   Sukduang.egg.probe = { size: () => ({ W, H }) };
 
   let rt, lw = innerWidth, lh = innerHeight;

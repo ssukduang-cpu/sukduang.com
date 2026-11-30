@@ -205,9 +205,11 @@
     .then(() => {
       build(); start();
       Sukduang.egg.watchPattern(canvas, {
+        name: 'en',
         points: () => Sukduang.egg.pattern.en(ctx, W, H),
         radius: () => Math.max(48, fs * 0.42)
       });
+      Sukduang.egg.watchUnlock(canvas, { box: () => Sukduang.egg.pattern.wordBox(ctx, W, H) });
       Sukduang.egg.probe = { letters: () => L.map(el => ({ ch: el.ch, x: el.x, y: el.y, homeX: el.homeX, homeY: el.homeY })) };
     });
 })();

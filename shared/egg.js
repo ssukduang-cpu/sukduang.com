@@ -1,8 +1,10 @@
-/* Secret dashboard shortcut. Obscurity only; the dashboard has its own password. */
+/* Secret dashboard shortcut. Obscurity only; the dashboard has its own password.
+   Visual patterns (Z, L, V, N, S-g-k) stay on the hero. The door is a clockwise
+   loop around the name, or typing "kavi". */
 (function (root) {
   const S = root.Sukduang || (root.Sukduang = {});
   const WORD = 'kavi';
-  const DEST = 'https://dashboard.sukduang.com';
+  const DEST = 'https://dashboard.sukduang.com/';
   let armed = false, buf = '', last = 0;
 
   function go() {
@@ -44,7 +46,7 @@
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  function isLoop(pts, minR) {
+  function isLoop(pts, minR, opts) {
     if (!pts || pts.length < 16) return false;
     let sx = 0, sy = 0;
     for (let i = 0; i < pts.length; i++) { sx += pts[i].x; sy += pts[i].y; }
@@ -56,7 +58,8 @@
     if (mean < minR) return false;
     let v = 0;
     for (let i = 0; i < rs.length; i++) v += (rs[i] - mean) * (rs[i] - mean);
-    if (Math.sqrt(v / rs.length) / mean > 0.44) return false;
+    // Wide wordmarks produce a long oval, not a circle. Allow that, but reject wild scribbles.
+    if (Math.sqrt(v / rs.length) / mean > 0.62) return false;
     let ang = 0;
     for (let i = 1; i < pts.length; i++) {
       const a = Math.atan2(pts[i - 1].y - cy, pts[i - 1].x - cx);
@@ -68,29 +71,40 @@
     }
     const turns = Math.abs(ang);
     if (turns < Math.PI * 1.65 || turns > Math.PI * 2.9) return false;
-    const a = pts[0], b = pts[pts.length - 1];
+    // Canvas y grows downward, so a clockwise screen loop has a positive angle sum.
+    if (opts && opts.clockwise && ang <= 0) return false;
+    const a = (opts && opts.start) || pts[0], b = pts[pts.length - 1];
     if (Math.hypot(a.x - b.x, a.y - b.y) > mean * 0.55) return false;
-    return { cx, cy, mean };
+    return { cx, cy, mean, clockwise: ang > 0 };
+  }
+
+  function capPts(pts, max) {
+    if (pts.length <= max) return pts;
+    const out = [], n = pts.length;
+    for (let i = 0; i < max - 1; i++) out.push(pts[Math.round(i * (n - 1) / (max - 1))]);
+    out.push(pts[n - 1]);
+    return out;
   }
 
   function watchLoop(target, opts) {
-    let pts = [], down = false;
+    let pts = [], down = false, start = null;
     const minR = () => (typeof opts.minR === 'function' ? opts.minR() : opts.minR);
-    target.addEventListener('pointerdown', e => { down = true; pts = [pt(e, target)]; });
+    target.addEventListener('pointerdown', e => { down = true; pts = [pt(e, target)]; start = pts[0]; });
     target.addEventListener('pointermove', e => {
       if (!down) return;
       const p = pt(e, target);
       const lastPt = pts[pts.length - 1];
       if (!lastPt || Math.hypot(p.x - lastPt.x, p.y - lastPt.y) >= 4) {
         pts.push(p);
-        if (pts.length > 240) pts.shift();
+        if (pts.length > 800) pts = capPts(pts, 400);
       }
     });
     const end = () => {
       if (!down) return;
       down = false;
-      const hit = isLoop(pts, minR());
+      const hit = isLoop(pts, minR(), { clockwise: !!opts.clockwise, start: start });
       pts = [];
+      start = null;
       if (!hit) return;
       if (opts.inCenter) {
         const c = opts.inCenter();
@@ -100,6 +114,26 @@
     };
     target.addEventListener('pointerup', end);
     target.addEventListener('pointercancel', end);
+  }
+
+  function watchUnlock(target, opts) {
+    const boxOf = () => (typeof opts.box === 'function' ? opts.box() : opts.box);
+    watchLoop(target, {
+      clockwise: true,
+      minR: () => {
+        const b = boxOf();
+        if (!b) return 48;
+        const span = Math.min(Math.abs(b.right - b.left), Math.abs(b.bot - b.top));
+        return Math.max(36, span * 0.28);
+      },
+      inCenter: () => {
+        const b = boxOf();
+        if (!b) return { x: 0, y: 0, r: 0 };
+        const rx = Math.abs(b.right - b.left) / 2;
+        const ry = Math.abs(b.bot - b.top) / 2;
+        return { x: b.midX, y: b.midY, r: Math.max(rx, ry) * 0.7 };
+      }
+    });
   }
 
   function watchHold(target, opts) {
@@ -200,6 +234,21 @@
         { x: b.right, y: b.top }
       ];
     },
+    // Clockwise oval around the whole name. Used by tests and as the unlock path.
+    orbit(ctx, w, h, opts) {
+      const b = wordBox(ctx, w, h, opts);
+      const cx = b.midX, cy = b.midY;
+      const rx = (b.right - b.left) / 2 + b.size * 0.35;
+      const ry = (b.bot - b.top) / 2 + b.size * 0.25;
+      const pts = [];
+      const n = 48;
+      const dir = (opts && opts.ccw) ? -1 : 1;
+      for (let i = 0; i <= n; i++) {
+        const a = -Math.PI / 2 + dir * (i / n) * Math.PI * 2;
+        pts.push({ x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry });
+      }
+      return pts;
+    },
     letters(ctx, w, h, indexes) {
       return indexes.map(i => {
         const c = letterCenter(ctx, w, h, i);
@@ -209,7 +258,7 @@
   };
 
   function watchPattern(target, opts) {
-    let down = false, next = 0, goals = [];
+    let down = false, next = 0, goals = [], pts = [];
     const radiusOf = g => {
       if (g && g.r) return g.r;
       const r = typeof opts.radius === 'function' ? opts.radius() : opts.radius;
@@ -222,23 +271,35 @@
       next = 0;
       load();
       const p = pt(e, target);
+      pts = [p];
       if (goals[0] && hit(p, goals[0], 1.3)) next = 1;
     });
     target.addEventListener('pointermove', e => {
-      if (!down || !goals.length) return;
+      if (!down) return;
       const p = pt(e, target);
+      const lastPt = pts[pts.length - 1];
+      if (!lastPt || Math.hypot(p.x - lastPt.x, p.y - lastPt.y) >= 4) {
+        pts.push(p);
+        if (pts.length > 800) pts = capPts(pts, 400);
+      }
+      if (!goals.length) return;
       while (next < goals.length && hit(p, goals[next], next === 0 ? 1.3 : 1)) next++;
     });
     const end = () => {
       if (!down) return;
       down = false;
       const ok = goals.length > 0 && next >= goals.length;
+      // A loop around the name is the dashboard door, not a visual pattern.
+      const looped = isLoop(pts, 24, { start: pts[0] });
       next = 0;
-      if (ok) go();
+      pts = [];
+      if (!ok || looped) return;
+      if (typeof root.__sukduangPattern === 'function') root.__sukduangPattern(opts.name || 'ok');
+      if (typeof opts.onHit === 'function') opts.onHit();
     };
     target.addEventListener('pointerup', end);
     target.addEventListener('pointercancel', end);
   }
 
-  S.egg = { go, word: WORD, dest: DEST, watchLoop, watchHold, watchPattern, pattern, letterCenter, isLoop, pt };
+  S.egg = { go, word: WORD, dest: DEST, watchLoop, watchHold, watchUnlock, watchPattern, pattern, letterCenter, isLoop, pt };
 })(typeof window !== 'undefined' ? window : this);
