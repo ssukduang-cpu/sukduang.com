@@ -282,9 +282,15 @@ def main():
         else:
             ip.wait_for_timeout(800)
             info = layout_info(ip)
-            rec("iPhone Field wordmark is one line", info.get("lines") == ["Sukduang"], str(info))
-            rec("iPhone Field wordmark has side margins", info.get("width", 0) < info.get("w", 0) * 0.9, str(info))
-            rec("iPhone Field no overflow", info.get("overflow", 1) < 0, str(info))
+            rec("iPhone default wordLayout is one line", info.get("lines") == ["Sukduang"], str(info))
+            field = ip.evaluate("""() => {
+              const s = document.getElementById('stage');
+              const win = s.contentWindow;
+              const w = win.Sukduang.egg.probe && win.Sukduang.egg.probe.word && win.Sukduang.egg.probe.word();
+              return w && { lines: w.lines, size: w.size, width: w.width, stacked: w.stacked, vw: win.innerWidth, vh: win.innerHeight };
+            }""")
+            rec("iPhone Field stacks Suk/duang with margins", bool(field) and field.get("lines") == ["Suk", "duang"] and field.get("width", 1) < field.get("vw", 0) * 0.9, str(field))
+            rec("iPhone Field no overflow", bool(field) and field.get("width", 1) < field.get("vw", 0), str(field))
         # also check Ink and Lens via parent
         for n, label in ((4, "Ink"), (5, "Lens"), (6, "Spring")):
             q = ictx.new_page()

@@ -34,6 +34,7 @@
   const NAME = 'Sukduang', FONT = Sukduang.TYPE.serif;
   const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
   let W, H, dpr, N, hx, hy, x, y, vx, vy, rad, S, R, raf = 0, tick = 0;
+  let word = null, phone = false, lN = 0, lx, ly, lrad;
   const ptr = { x: -999, y: -999, vx: 0, vy: 0, down: false, on: false, t: 0 };
 
   function layoutText(m, L) {          // draw the name into mask ctx m
@@ -42,17 +43,34 @@
     L.lines.forEach((t, i) => { m.strokeText(t, W / 2, L.y0 + i * L.lh); m.fillText(t, W / 2, L.y0 + i * L.lh); });
   }
 
+  function fieldOpts() {
+    phone = Math.min(W, H) < 700;
+    return { stack: phone && W / H < 0.85 };
+  }
+
+  function paintWord(ctx, color, alpha) {
+    if (!word) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = Sukduang.wordFont(word.size); Sukduang.track(ctx, word.size);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    word.lines.forEach((t, i) => ctx.fillText(t, W / 2, word.y0 + i * word.lh));
+    ctx.restore();
+  }
+
   function build() {
     W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    const opts = fieldOpts();
     S = Math.sqrt(W * H / 9500);                    // ~9.5k dots on large screens (desktop unchanged)
-    if (Math.min(W, H) < 700) S = Math.max(S, Math.min(W, H) * 0.036); // roomier dots on phones
+    if (phone) S = Math.max(S, Math.min(W, H) * 0.036); // roomier dots on phones
     R = Math.max(90, Math.min(W, H) * 0.17);        // pointer influence radius
 
     const mc = document.createElement('canvas'); mc.width = W; mc.height = H;
     const m = mc.getContext('2d', { willReadFrequently: true });
-    const L = Sukduang.wordLayout(m, W, H);
-    layoutText(m, L);
+    word = Sukduang.wordLayout(m, W, H, opts);
+    layoutText(m, word);
     const px = m.getImageData(0, 0, W, H).data;
 
     const hxs = [], hys = [];
@@ -71,6 +89,22 @@
       else { // start scattered, then drift home so the name resolves out of the noise
         x[i] = Math.random() * W; y[i] = Math.random() * H;
       }
+    }
+
+    // On small screens, fill the letterforms with finer dots (plus a faint sand
+    // fill in draw) so the name stays legible when field spacing is larger than a stem.
+    lN = 0; lx = ly = lrad = null;
+    if (phone) {
+      const sL = Math.max(3.2, word.size * 0.052);
+      const lxs = [], lys = [], lrs = [];
+      for (let gy = sL / 2; gy < H; gy += sL) for (let gx = sL / 2; gx < W; gx += sL) {
+        const jx = gx + (Math.random() - 0.5) * sL * 0.45, jy = gy + (Math.random() - 0.5) * sL * 0.45;
+        const ix = Math.min(W - 1, Math.max(0, jx | 0)), iy = Math.min(H - 1, Math.max(0, jy | 0));
+        if (px[(iy * W + ix) * 4 + 3] <= 8) continue;
+        lxs.push(jx); lys.push(jy); lrs.push(sL * (0.22 + Math.random() * 0.12));
+      }
+      lN = lxs.length;
+      lx = Float32Array.from(lxs); ly = Float32Array.from(lys); lrad = Float32Array.from(lrs);
     }
   }
 
@@ -121,6 +155,14 @@
       ctx.fill();
       ctx.restore();
     }
+    if (phone && word) {
+      paintWord(ctx, C.ink, 0.42);
+      if (lN) {
+        ctx.fillStyle = C.dot; ctx.globalAlpha = 0.94; ctx.beginPath();
+        for (let i = 0; i < lN; i++) { ctx.moveTo(lx[i] + lrad[i], ly[i]); ctx.arc(lx[i], ly[i], lrad[i], 0, 6.2832); }
+        ctx.fill(); ctx.globalAlpha = 1;
+      }
+    }
   }
 
   function loop() { step(); draw(); raf = requestAnimationFrame(loop); }
@@ -140,10 +182,10 @@
     canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
     document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
     Sukduang.egg.watchPattern(canvas, {
-      points: () => Sukduang.egg.pattern.zee(ctx, W, H),
-      radius: () => Math.max(48, Sukduang.wordLayout(ctx, W, H).size * 0.42)
+      points: () => Sukduang.egg.pattern.zee(ctx, W, H, fieldOpts()),
+      radius: () => Math.max(48, ((word && word.size) || Sukduang.wordLayout(ctx, W, H, fieldOpts()).size) * 0.42)
     });
-    Sukduang.egg.probe = { size: () => ({ W, H }) };
+    Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word };
   }
 
   let rt, lw = innerWidth, lh = innerHeight;

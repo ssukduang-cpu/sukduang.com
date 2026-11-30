@@ -139,21 +139,22 @@
     return { x: w / 2, y: h / 2, size: L.size || 80 };
   }
 
-  function wordBox(ctx, w, h) {
-    const L = S.wordLayout(ctx, w, h);
+  function wordBox(ctx, w, h, opts) {
+    const L = S.wordLayout(ctx, w, h, opts);
     const tw = L.width || (function () {
       S.track(ctx, L.size);
       ctx.font = S.wordFont(L.size);
       return S.measureTracked ? S.measureTracked(ctx, L.lines[0], L.size) : ctx.measureText(L.lines[0]).width;
     })();
+    const lastY = L.y0 + (L.lines.length - 1) * L.lh;
     // Corners sit outside the letter bounds so a mid-word swipe can't hit top and bottom at once.
     return {
       left: w / 2 - tw / 2,
       right: w / 2 + tw / 2,
       top: L.y0 - L.size * 0.75,
-      bot: L.y0 + L.size * 0.75,
+      bot: lastY + L.size * 0.75,
       midX: w / 2,
-      midY: L.y0,
+      midY: (L.y0 + lastY) / 2,
       size: L.size,
       tw
     };
@@ -162,8 +163,8 @@
   const pattern = {
     wordBox,
     // Z: along the top S→g, diagonal down to below S, along the bottom to g.
-    zee(ctx, w, h) {
-      const b = wordBox(ctx, w, h);
+    zee(ctx, w, h, opts) {
+      const b = wordBox(ctx, w, h, opts);
       return [
         { x: b.left, y: b.top },
         { x: b.right, y: b.top },
@@ -172,8 +173,8 @@
       ];
     },
     // L: down the S, then along the bottom to the g.
-    ell(ctx, w, h) {
-      const b = wordBox(ctx, w, h);
+    ell(ctx, w, h, opts) {
+      const b = wordBox(ctx, w, h, opts);
       return [
         { x: b.left, y: b.top },
         { x: b.left, y: b.bot },
@@ -181,8 +182,8 @@
       ];
     },
     // V: from the S, down under the middle of the word, up to the g.
-    vee(ctx, w, h) {
-      const b = wordBox(ctx, w, h);
+    vee(ctx, w, h, opts) {
+      const b = wordBox(ctx, w, h, opts);
       return [
         { x: b.left, y: b.midY },
         { x: b.midX, y: b.bot + b.size * 0.28 },
@@ -190,8 +191,8 @@
       ];
     },
     // N: up the S, diagonal down to the g, then up the g.
-    en(ctx, w, h) {
-      const b = wordBox(ctx, w, h);
+    en(ctx, w, h, opts) {
+      const b = wordBox(ctx, w, h, opts);
       return [
         { x: b.left, y: b.bot },
         { x: b.left, y: b.top },

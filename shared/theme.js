@@ -172,25 +172,28 @@
     if (Math.abs(withSp - bare) > gaps * 0.3) return withSp;
     return bare + gaps;
   }
-  function wordLayout(ctx, w, h) {
-    // Always one line, scaled to the viewport width with side margins.
+  function wordLayout(ctx, w, h, opts) {
+    // Default: one line, scaled to the viewport width with side margins.
     // The 0.82 width fraction and 280px cap keep the existing desktop size.
-    const lines = ['Sukduang'];
-    const sample = 'Sukduang';
+    // opts.stack: on a narrow portrait screen, two lines ('Suk' / 'duang') so
+    // Field's letter strokes are large enough for the dots to resolve.
+    const stack = !!(opts && opts.stack && w / h < 0.85 && w < 700);
+    const lines = stack ? ['Suk', 'duang'] : ['Sukduang'];
+    const sample = stack ? 'duang' : 'Sukduang';
     ctx.font = wordFont(100);
     track(ctx, 100);
     const raw = ctx.measureText(sample).width;
     // Desktop keeps the previous measureText sizing. On narrow screens, use the
     // more conservative width so letter-spacing can't clip the ends.
     const unit = w < 700 ? Math.max(raw, measureTracked(ctx, sample, 100)) : raw;
-    const size = Math.min(w * 0.82 / (unit / 100), h * 0.36, 280);
+    const size = Math.min(w * 0.82 / (unit / 100), h * (stack ? 0.2 : 0.36), stack ? 1e9 : 280);
     ctx.font = wordFont(size);
     track(ctx, size);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const lh = size * 0.95;
-    const y0 = h / 2 - size * 0.04;
-    return { lines, size, y0, lh, width: measureTracked(ctx, sample, size) };
+    const y0 = h / 2 - (lines.length - 1) * lh / 2 - size * 0.04;
+    return { lines, size, y0, lh, width: measureTracked(ctx, sample, size), stacked: stack };
   }
   function paintWordmark(ctx, w, h, color) {
     const L = wordLayout(ctx, w, h);
