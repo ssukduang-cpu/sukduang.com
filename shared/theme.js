@@ -159,22 +159,38 @@
   };
   function wordFont(size) { return TYPE.weight + ' ' + size + 'px ' + TYPE.serif; }
   function track(ctx, size) { if (ctx && 'letterSpacing' in ctx) ctx.letterSpacing = (size * TYPE.tracking) + 'px'; }
+  function measureTracked(ctx, text, size) {
+    ctx.font = wordFont(size);
+    const gaps = Math.max(0, text.length - 1) * size * TYPE.tracking;
+    if (!ctx || !('letterSpacing' in ctx)) return ctx.measureText(text).width + gaps;
+    ctx.letterSpacing = (size * TYPE.tracking) + 'px';
+    const withSp = ctx.measureText(text).width;
+    ctx.letterSpacing = '0px';
+    const bare = ctx.measureText(text).width;
+    ctx.letterSpacing = (size * TYPE.tracking) + 'px';
+    // Some engines already include letterSpacing in measureText; don't double-count.
+    if (Math.abs(withSp - bare) > gaps * 0.3) return withSp;
+    return bare + gaps;
+  }
   function wordLayout(ctx, w, h) {
-    const portrait = w / h < 0.85;
-    const lines = portrait ? ['Suk', 'duang'] : ['Sukduang'];
-    const sample = portrait ? 'duang' : 'Sukduang';
+    // Always one line, scaled to the viewport width with side margins.
+    // The 0.82 width fraction and 280px cap keep the existing desktop size.
+    const lines = ['Sukduang'];
+    const sample = 'Sukduang';
     ctx.font = wordFont(100);
     track(ctx, 100);
-    const size = portrait
-      ? Math.min(w * 0.9 / (ctx.measureText(sample).width / 100), h * 0.2)
-      : Math.min(w * 0.82 / (ctx.measureText(sample).width / 100), h * 0.36, 280);
+    const raw = ctx.measureText(sample).width;
+    // Desktop keeps the previous measureText sizing. On narrow screens, use the
+    // more conservative width so letter-spacing can't clip the ends.
+    const unit = w < 700 ? Math.max(raw, measureTracked(ctx, sample, 100)) : raw;
+    const size = Math.min(w * 0.82 / (unit / 100), h * 0.36, 280);
     ctx.font = wordFont(size);
     track(ctx, size);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const lh = size * 0.95;
-    const y0 = h / 2 - (lines.length - 1) * lh / 2 - size * 0.04;
-    return { lines, size, y0, lh };
+    const y0 = h / 2 - size * 0.04;
+    return { lines, size, y0, lh, width: measureTracked(ctx, sample, size) };
   }
   function paintWordmark(ctx, w, h, color) {
     const L = wordLayout(ctx, w, h);
@@ -187,6 +203,6 @@
     DEFAULT_PALETTE, PALETTES, CONCEPTS, ROTATION, WEIGHTS, LABELS, TYPE,
     idFromSearch, conceptFromSearch,
     applyPalette, colors, inkRgba, pickConcept, remember, withQuery,
-    wordFont, track, wordLayout, paintWordmark
+    wordFont, track, measureTracked, wordLayout, paintWordmark
   };
 })(typeof window !== 'undefined' ? window : this);

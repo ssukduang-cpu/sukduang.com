@@ -14,7 +14,7 @@
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%;background:var(--paper);color:var(--ink);overscroll-behavior:none}
+  html,body{height:100%;height:100dvh;background:var(--paper);color:var(--ink);overscroll-behavior:none}
   body{font-family:var(--serif);overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
   h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -186,7 +186,6 @@
     if (ptr.grab) {
       const el = ptr.grab.el, sp = Math.hypot(el.vx, el.vy);
       if (sp > 42) { el.vx = el.vx / sp * 42; el.vy = el.vy / sp * 42; }
-      if (el.ch === 'g' && (el.y - el.homeY) > Math.max(140, H * 0.28)) Sukduang.egg.go();
       ptr.grab = null; canvas.style.cursor = 'grab';
     }
     if (e.pointerType !== 'mouse') ptr.on = false;
@@ -203,7 +202,14 @@
   reduce.addEventListener('change', () => location.reload());
 
   Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
-    .then(() => { build(); start(); Sukduang.egg.probe = { letters: () => L.map(el => ({ ch: el.ch, x: el.x, y: el.y, homeX: el.homeX, homeY: el.homeY })) }; });
+    .then(() => {
+      build(); start();
+      Sukduang.egg.watchPattern(canvas, {
+        points: () => Sukduang.egg.pattern.en(ctx, W, H),
+        radius: () => Math.max(48, fs * 0.42)
+      });
+      Sukduang.egg.probe = { letters: () => L.map(el => ({ ch: el.ch, x: el.x, y: el.y, homeX: el.homeX, homeY: el.homeY })) };
+    });
 })();
 </script>
 </body>
