@@ -7,10 +7,10 @@
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g2">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g2">
-<script src="../shared/theme.js?v=20261130g2"></script>
-<script src="../shared/egg.js?v=20261130g2"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g3">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g3">
+<script src="../shared/theme.js?v=20261130g3"></script>
+<script src="../shared/egg.js?v=20261130g3"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -204,12 +204,14 @@
   Promise.race([document.fonts.load('500 100px Newsreader').catch(() => {}), new Promise(r => setTimeout(r, 2500))])
     .then(() => {
       build(); start();
-      Sukduang.egg.watchPattern(canvas, {
-        name: 'en',
-        points: () => Sukduang.egg.pattern.en(ctx, W, H),
+      Sukduang.egg.watchLooks(canvas, {
+        current: 6,
+        ctx: ctx,
+        w: () => W,
+        h: () => H,
+        box: () => Sukduang.egg.pattern.wordBox(ctx, W, H),
         radius: () => Math.max(64, fs * 0.55)
       });
-      Sukduang.egg.watchUnlock(canvas, { box: () => Sukduang.egg.pattern.wordBox(ctx, W, H) });
       Sukduang.egg.probe = { letters: () => L.map(el => ({ ch: el.ch, x: el.x, y: el.y, homeX: el.homeX, homeY: el.homeY })) };
     });
 })();

@@ -216,8 +216,8 @@
     target.addEventListener('pointercancel', clear);
   }
 
-  function letterCenter(ctx, w, h, index) {
-    const L = S.wordLayout(ctx, w, h);
+  function letterCenter(ctx, w, h, index, opts) {
+    const L = S.wordLayout(ctx, w, h, opts);
     S.track(ctx, L.size);
     ctx.font = S.wordFont(L.size);
     let n = 0;
@@ -314,13 +314,216 @@
       }
       return pts;
     },
-    letters(ctx, w, h, indexes) {
+    fromBox(name, b) {
+      if (!b) return [];
+      if (name === 'zee') return [
+        { x: b.left, y: b.top },
+        { x: b.right, y: b.top },
+        { x: b.left, y: b.bot },
+        { x: b.right, y: b.bot }
+      ];
+      if (name === 'ell') return [
+        { x: b.left, y: b.top },
+        { x: b.left, y: b.bot },
+        { x: b.right, y: b.bot }
+      ];
+      if (name === 'vee') return [
+        { x: b.left, y: b.midY },
+        { x: b.midX, y: b.bot + (b.size || 0) * 0.28 },
+        { x: b.right, y: b.midY }
+      ];
+      if (name === 'en') return [
+        { x: b.left, y: b.bot },
+        { x: b.left, y: b.top },
+        { x: b.right, y: b.bot },
+        { x: b.right, y: b.top }
+      ];
+      return [];
+    },
+    letters(ctx, w, h, indexes, opts) {
       return indexes.map(i => {
-        const c = letterCenter(ctx, w, h, i);
+        const c = letterCenter(ctx, w, h, i, opts);
         return { x: c.x, y: c.y };
       });
     }
   };
+
+  function clampPts(pts, w, h, inset) {
+    inset = inset == null ? 16 : inset;
+    if (!pts || w == null || h == null) return pts || [];
+    return pts.map(p => ({
+      x: Math.max(inset, Math.min(w - inset, p.x)),
+      y: Math.max(inset, Math.min(h - inset, p.y))
+    }));
+  }
+
+  const LOOKS = [
+    { name: 'drop', concept: 1, play: true },
+    { name: 'zee', concept: 2 },
+    { name: 'ell', concept: 4 },
+    { name: 'vee', concept: 5 },
+    { name: 'en', concept: 6 }
+  ];
+
+  function requestLook(concept, play) {
+    if (typeof root.__sukduangSwitch === 'function') {
+      root.__sukduangSwitch({ concept: concept, play: !!play });
+      return;
+    }
+    const origin = (root.location && root.location.origin) || '*';
+    try {
+      if (root.parent && root.parent !== root) {
+        root.parent.postMessage({ type: 'sukduang-look', concept: concept, play: !!play }, origin);
+        return;
+      }
+    } catch (err) {}
+    try {
+      const u = new URL(root.location.href);
+      const base = u.pathname.replace(/concept-\d+\/index\.html$/, '') || '/';
+      let dest = u.origin + base + (base.endsWith('/') ? '' : '/') + 'index.html?concept=' + concept;
+      if (play) dest += '&play=1';
+      root.location.href = dest;
+    } catch (err) {}
+  }
+
+
+  function distToSeg(p, a, b) {
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const len2 = vx * vx + vy * vy || 1;
+    let t = ((p.x - a.x) * vx + (p.y - a.y) * vy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+  }
+
+  // True when the stroke visits every waypoint in order and stays near the polyline,
+  // so a Z cannot also count as an L just because it later passes L's corners.
+  function polylineHit(pts, goals, radius) {
+    if (!goals || goals.length < 2 || !pts || pts.length < 8) return null;
+    let next = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      while (next < goals.length && Math.hypot(p.x - goals[next].x, p.y - goals[next].y) <= radius * (next === 0 ? 1.55 : 1.3)) next++;
+    }
+    if (next < goals.length) return null;
+    let sum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      let best = Infinity;
+      for (let g = 0; g < goals.length - 1; g++) {
+        const d = distToSeg(pts[i], goals[g], goals[g + 1]);
+        if (d < best) best = d;
+      }
+      sum += best;
+    }
+    const avg = sum / pts.length;
+    if (avg > radius * 1.2) return null;
+    return { avg: avg, n: goals.length };
+  }
+
+  function watchLooks(target, opts) {
+    const boxOf = () => (typeof opts.box === 'function' ? opts.box() : opts.box);
+    const dims = () => ({
+      ctx: opts.ctx,
+      w: typeof opts.w === 'function' ? opts.w() : (opts.w || root.innerWidth),
+      h: typeof opts.h === 'function' ? opts.h() : (opts.h || root.innerHeight),
+      layout: opts.layoutOpts ? opts.layoutOpts() : undefined
+    });
+    const radiusOf = () => {
+      if (typeof opts.radius === 'function') return opts.radius();
+      if (opts.radius) return opts.radius;
+      const b = boxOf();
+      return Math.max(64, ((b && b.size) || 80) * 0.55);
+    };
+    const minR = () => {
+      const b = boxOf();
+      if (!b) return 28;
+      const span = Math.min(Math.abs(b.right - b.left), Math.abs(b.bot - b.top));
+      const w = typeof opts.w === 'function' ? opts.w() : (opts.w || root.innerWidth || 400);
+      const roomX = Math.min(Math.abs(b.midX), Math.abs(w - b.midX));
+      const room = Math.min(span * 0.18, roomX * 0.4);
+      return Math.max(22, room);
+    };
+    function pointsFor(name) {
+      const d = dims();
+      if (name === 'drop') {
+        const raw = opts.dropPoints ? opts.dropPoints() : pattern.letters(d.ctx, d.w, d.h, [0, 7, 2], d.layout);
+        return clampPts(raw, d.w, d.h);
+      }
+      const b = boxOf() || wordBox(d.ctx, d.w, d.h, d.layout);
+      return clampPts(pattern.fromBox(name, b), d.w, d.h);
+    }
+    let pts = [], down = false, start = null, frozen = null;
+    function windsAroundBox(stroke, b) {
+      if (!b || !stroke || stroke.length < 12) return false;
+      const cx = b.midX, cy = b.midY;
+      let ang = 0;
+      for (let i = 1; i < stroke.length; i++) {
+        const a = Math.atan2(stroke[i - 1].y - cy, stroke[i - 1].x - cx);
+        const b2 = Math.atan2(stroke[i].y - cy, stroke[i].x - cx);
+        let d = b2 - a;
+        if (d > Math.PI) d -= Math.PI * 2;
+        if (d < -Math.PI) d += Math.PI * 2;
+        ang += d;
+      }
+      return Math.abs(ang) >= Math.PI * 1.5;
+    }
+    bindStroke(target, {
+      down(p) {
+        down = true;
+        pts = [p];
+        start = p;
+        frozen = {};
+        for (let i = 0; i < LOOKS.length; i++) {
+          frozen[LOOKS[i].name] = pointsFor(LOOKS[i].name);
+        }
+      },
+      move(p) {
+        if (!down) return;
+        const lastPt = pts[pts.length - 1];
+        if (!lastPt || Math.hypot(p.x - lastPt.x, p.y - lastPt.y) >= 3) {
+          pts.push(p);
+          if (pts.length > 800) pts = capPts(pts, 400);
+        }
+      },
+      up() {
+        if (!down) return;
+        down = false;
+        const stroke = pts, origin = start, goals = frozen || {};
+        pts = [];
+        start = null;
+        frozen = null;
+        const looped = isLoop(stroke, minR(), { start: origin });
+        const b = boxOf();
+        const around = !!(looped && (!b || (
+          Math.hypot(looped.cx - b.midX, looped.cy - b.midY) <= Math.max(Math.abs(b.right - b.left), Math.abs(b.bot - b.top)) / 2 * 0.95
+          && windsAroundBox(stroke, b)
+        )));
+        const rad = radiusOf();
+        let best = null, bestLook = null;
+        for (let i = 0; i < LOOKS.length; i++) {
+          const look = LOOKS[i];
+          const score = polylineHit(stroke, goals[look.name] || pointsFor(look.name), rad);
+          if (!score) continue;
+          if (!best || score.n > best.n || (score.n === best.n && score.avg < best.avg)) {
+            best = score;
+            bestLook = look;
+          }
+        }
+        // A true loop around the name opens the dashboard, but only if it
+        // isn't a tighter letter trace (S-g-k can look closed because k sits near S).
+        if (around && !(best && best.avg < rad * 0.7)) {
+          go();
+          return;
+        }
+        if (!bestLook) return;
+        if (typeof root.__sukduangPattern === 'function') root.__sukduangPattern(bestLook.name);
+        if (opts.current === bestLook.concept) {
+          if (bestLook.name === 'drop' && typeof opts.onDrop === 'function') opts.onDrop();
+          return;
+        }
+        requestLook(bestLook.concept, !!bestLook.play);
+      }
+    });
+  }
 
   function watchPattern(target, opts) {
     let down = false, next = 0, goals = [], pts = [];
@@ -363,5 +566,5 @@
     });
   }
 
-  S.egg = { go, word: WORD, dest: DEST, watchLoop, watchHold, watchUnlock, watchPattern, pattern, letterCenter, isLoop, pt, bindStroke };
+  S.egg = { go, word: WORD, dest: DEST, watchLoop, watchHold, watchUnlock, watchPattern, watchLooks, requestLook, pattern, letterCenter, isLoop, pt, bindStroke, clampPts, LOOKS };
 })(typeof window !== 'undefined' ? window : this);

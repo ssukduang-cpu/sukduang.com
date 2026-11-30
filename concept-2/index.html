@@ -7,10 +7,10 @@
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g2">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g2">
-<script src="../shared/theme.js?v=20261130g2"></script>
-<script src="../shared/egg.js?v=20261130g2"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g3">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g3">
+<script src="../shared/theme.js?v=20261130g3"></script>
+<script src="../shared/egg.js?v=20261130g3"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -181,12 +181,15 @@
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
     document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
-    Sukduang.egg.watchPattern(canvas, {
-      name: 'zee',
-      points: () => Sukduang.egg.pattern.zee(ctx, W, H, fieldOpts()),
+    Sukduang.egg.watchLooks(canvas, {
+      current: 2,
+      ctx: ctx,
+      w: () => W,
+      h: () => H,
+      layoutOpts: fieldOpts,
+      box: () => Sukduang.egg.pattern.wordBox(ctx, W, H, fieldOpts()),
       radius: () => Math.max(64, ((word && word.size) || Sukduang.wordLayout(ctx, W, H, fieldOpts()).size) * 0.55)
     });
-    Sukduang.egg.watchUnlock(canvas, { box: () => Sukduang.egg.pattern.wordBox(ctx, W, H, fieldOpts()) });
     Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word, opts: () => fieldOpts() };
   }
 

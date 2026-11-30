@@ -15,8 +15,10 @@ BASE = f"http://127.0.0.1:{PORT}"
 INIT = """
 window.__eggHits = [];
 window.__patternHits = [];
+window.__switches = [];
 window.__sukduangEgg = function (x) { window.__eggHits.push(x || 'ok'); };
 window.__sukduangPattern = function (x) { window.__patternHits.push(x || 'ok'); };
+window.__sukduangSwitch = function (x) { window.__switches.push(x); };
 """
 
 def serve():
@@ -76,7 +78,34 @@ def pattern_hits(page):
     return page.evaluate("window.__patternHits || []")
 
 def reset_hits(page):
-    page.evaluate("window.__eggHits = []; window.__patternHits = []")
+    page.evaluate("window.__eggHits = []; window.__patternHits = []; window.__switches = []")
+
+def switches(page):
+    return page.evaluate("window.__switches || []")
+
+def look_points(page, name):
+    return page.evaluate(
+        """(name) => {
+          const canvas = document.querySelector('canvas');
+          const ctx = canvas.getContext('2d');
+          const opts = (Sukduang.egg.probe && Sukduang.egg.probe.opts && Sukduang.egg.probe.opts()) || undefined;
+          if (name === 'drop') {
+            if (Sukduang.egg.probe && Sukduang.egg.probe.drop) {
+              const letters = Sukduang.egg.probe.drop();
+              if (letters && letters.length >= 8) {
+                return Sukduang.egg.clampPts([letters[0], letters[7], letters[2]], innerWidth, innerHeight);
+              }
+            }
+            return Sukduang.egg.clampPts(
+              Sukduang.egg.pattern.letters(ctx, innerWidth, innerHeight, [0, 7, 2], opts),
+              innerWidth, innerHeight
+            );
+          }
+          const box = Sukduang.egg.pattern.wordBox(ctx, innerWidth, innerHeight, opts);
+          return Sukduang.egg.clampPts(Sukduang.egg.pattern.fromBox(name, box), innerWidth, innerHeight);
+        }""",
+        name,
+    )
 
 def pattern_points(page, name):
     return page.evaluate(
@@ -376,15 +405,86 @@ def main():
         trace(field2, jitter(pattern_points(field2, "zee"), 22, seed=4), steps=10)
         rec("Field: wobbly Z still fires", pattern_hits(field2) == ["zee"], str(pattern_hits(field2)))
         rec("Field: wobbly Z does not open the dashboard", hits(field2) == [], str(hits(field2)))
+        rec("Field: wobbly Z does not switch looks", switches(field2) == [], str(switches(field2)))
+
+        # ---- letter traces work from any look ----
+        def rec_cross(pg, name, concept, play, label):
+            ok = (
+                pattern_hits(pg) == [name]
+                and hits(pg) == []
+                and switches(pg) == [{"concept": concept, "play": play}]
+            )
+            rec(label, ok, f"pat={pattern_hits(pg)} egg={hits(pg)} sw={switches(pg)}")
+
+        for name, concept, play, label in (
+            ("ell", 4, False, "Field: wobbly L switches to Ink"),
+            ("vee", 5, False, "Field: wobbly V switches to Lens"),
+            ("en", 6, False, "Field: wobbly N switches to Spring"),
+            ("drop", 1, True, "Field: wobbly S-g-k switches to Drop"),
+        ):
+            pg = open_concept(2)
+            pg.wait_for_timeout(400)
+            reset_hits(pg)
+            trace(pg, jitter(look_points(pg, name), 18, seed=7), steps=10)
+            rec_cross(pg, name, concept, play, label)
+
+        ink_from = open_concept(4)
+        ink_from.wait_for_timeout(400)
+        reset_hits(ink_from)
+        trace(ink_from, jitter(look_points(ink_from, "zee"), 18, seed=6), steps=10)
+        rec_cross(ink_from, "zee", 2, False, "Ink: wobbly Z switches to Field")
+
+        lens_from = open_concept(5)
+        lens_from.wait_for_timeout(400)
+        reset_hits(lens_from)
+        trace(lens_from, jitter(look_points(lens_from, "en"), 16, seed=3), steps=10)
+        rec_cross(lens_from, "en", 6, False, "Lens: wobbly N switches to Spring")
+
+        looppg = open_concept(2)
+        looppg.wait_for_timeout(400)
+        reset_hits(looppg)
+        trace(looppg, jitter(orbit_points(looppg), 16, seed=4, close=True), steps=5)
+        rec(
+            "Field: loop does not fire a letter pattern or switch",
+            hits(looppg) == ["ok"] and pattern_hits(looppg) == [] and switches(looppg) == [],
+            f"pat={pattern_hits(looppg)} egg={hits(looppg)} sw={switches(looppg)}",
+        )
+
+        tappg = open_concept(2)
+        tappg.wait_for_timeout(400)
+        reset_hits(tappg)
+        box = look_points(tappg, "zee")
+        mid = box[1]
+        dispatch(tappg, "canvas", "pointerdown", mid["x"], mid["y"])
+        tappg.wait_for_timeout(80)
+        dispatch(tappg, "canvas", "pointerup", mid["x"], mid["y"], 0)
+        tappg.wait_for_timeout(200)
+        rec("Field: tap does not fire a gesture", pattern_hits(tappg) == [] and hits(tappg) == [] and switches(tappg) == [],
+            f"pat={pattern_hits(tappg)} egg={hits(tappg)} sw={switches(tappg)}")
+
+        playpg = ctx.new_page()
+        playpg.goto(f"{BASE}/concept-1/index.html?play=1", wait_until="domcontentloaded")
+        playpg.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.probe && Sukduang.egg.probe.drop", timeout=8000)
+        tossed = False
+        detail = ""
+        for _ in range(90):
+            playpg.wait_for_timeout(150)
+            state = playpg.evaluate("() => Sukduang.egg.probe && Sukduang.egg.probe.drop && Sukduang.egg.probe.drop()")
+            if state and any((l or {}).get("vy", 0) < -8 for l in state):
+                tossed = True
+                detail = str([round((l or {}).get("vy", 0), 1) for l in state])
+                break
+        rec("Drop play=1 tosses after letters land", tossed, detail or "never saw upward velocity")
 
         # ---- iframe (the real homepage) + real touch input ----
         def hook_iframe(pg):
             pg.evaluate("""() => {
               const w = document.getElementById('stage').contentWindow;
-              w.__eggHits = []; w.__patternHits = [];
-              window.__eggHits = []; window.__patternHits = [];
+              w.__eggHits = []; w.__patternHits = []; w.__switches = [];
+              window.__eggHits = []; window.__patternHits = []; window.__switches = [];
               w.__sukduangEgg = function (x) { w.__eggHits.push(x || 'ok'); window.__eggHits.push(x || 'ok'); };
               w.__sukduangPattern = function (x) { w.__patternHits.push(x || 'ok'); window.__patternHits.push(x || 'ok'); };
+              w.__sukduangSwitch = function (x) { w.__switches.push(x); window.__switches.push(x); };
             }""")
 
         def iframe_eval(pg, js, arg=None):
@@ -407,8 +507,23 @@ def main():
         def iframe_hits(pg):
             return pg.evaluate("""() => {
               const w = document.getElementById('stage').contentWindow;
-              return { egg: (w && w.__eggHits) || [], pat: (w && w.__patternHits) || [] };
+              return { egg: (w && w.__eggHits) || [], pat: (w && w.__patternHits) || [], sw: (w && w.__switches) || window.__switches || [] };
             }""")
+
+        def iframe_look(pg, name):
+            return iframe_eval(pg, """(name) => {
+              const canvas = document.querySelector('canvas');
+              const ctx = canvas.getContext('2d');
+              const opts = (Sukduang.egg.probe && Sukduang.egg.probe.opts && Sukduang.egg.probe.opts()) || undefined;
+              if (name === 'drop') {
+                return Sukduang.egg.clampPts(
+                  Sukduang.egg.pattern.letters(ctx, innerWidth, innerHeight, [0, 7, 2], opts),
+                  innerWidth, innerHeight
+                );
+              }
+              const box = Sukduang.egg.pattern.wordBox(ctx, innerWidth, innerHeight, opts);
+              return Sukduang.egg.clampPts(Sukduang.egg.pattern.fromBox(name, box), innerWidth, innerHeight);
+            }""", name)
 
         home = ctx.new_page()
         home.goto(f"{BASE}/index.html?concept=2", wait_until="networkidle")
@@ -498,6 +613,22 @@ def main():
         rec("desktop wordmark has side margins", info["width"] < info["w"] * 0.9, str(info))
         rec("desktop word size still capped near previous", 200 <= info["size"] <= 280, str(info))
 
+        # homepage iframe: L on Field should switch to Ink
+        homeL = ctx.new_page()
+        homeL.goto(f"{BASE}/index.html?concept=2", wait_until="networkidle")
+        homeL.wait_for_function(
+            "() => { const s=document.getElementById('stage'); return s && s.contentWindow && s.contentWindow.Sukduang && s.contentDocument.querySelector('canvas'); }",
+            timeout=8000,
+        )
+        homeL.wait_for_timeout(500)
+        hook_iframe(homeL)
+        iframe_trace(homeL, jitter(iframe_look(homeL, "ell"), 16, seed=5), steps=8)
+        rec(
+            "homepage iframe Field: wobbly L switches to Ink",
+            iframe_hits(homeL)["pat"] == ["ell"] and iframe_hits(homeL)["egg"] == [] and iframe_hits(homeL)["sw"] == [{"concept": 4, "play": False}],
+            str(iframe_hits(homeL)),
+        )
+
         # iPhone 15 viewport (Chromium): the unlock loop still works on a narrow phone
         iphone_kw = {k: v for k, v in p.devices["iPhone 15"].items() if k != "default_browser_type"}
         ipctx = chrome.new_context(**iphone_kw)
@@ -517,6 +648,60 @@ def main():
         reset_hits(ipage2)
         trace(ipage2, jitter(orbit_points(ipage2), 20, seed=8, close=True), steps=5)
         rec("iPhone 15 Ink: rough loop opens the dashboard", hits(ipage2) == ["ok"], str(hits(ipage2)))
+
+        ipfield = ipctx.new_page()
+        ipfield.goto(f"{BASE}/concept-2/index.html", wait_until="domcontentloaded")
+        ipfield.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+        ipfield.wait_for_timeout(400)
+        for name, concept, play, label in (
+            ("ell", 4, False, "iPhone 15 Field: rough L switches to Ink"),
+            ("vee", 5, False, "iPhone 15 Field: rough V switches to Lens"),
+            ("en", 6, False, "iPhone 15 Field: rough N switches to Spring"),
+            ("drop", 1, True, "iPhone 15 Field: rough S-g-k switches to Drop"),
+            ("zee", 2, False, "iPhone 15 Field: rough Z plays Field, no switch"),
+        ):
+            reset_hits(ipfield)
+            if name == "zee":
+                ipz = ipctx.new_page()
+                ipz.goto(f"{BASE}/concept-2/index.html", wait_until="domcontentloaded")
+                ipz.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+                ipz.wait_for_timeout(400)
+                reset_hits(ipz)
+                trace(ipz, jitter(look_points(ipz, "zee"), 16, seed=8), steps=8)
+                rec(label, pattern_hits(ipz) == ["zee"] and hits(ipz) == [] and switches(ipz) == [],
+                    f"pat={pattern_hits(ipz)} egg={hits(ipz)} sw={switches(ipz)}")
+                continue
+            ipg = ipctx.new_page()
+            ipg.goto(f"{BASE}/concept-2/index.html", wait_until="domcontentloaded")
+            ipg.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+            ipg.wait_for_timeout(400)
+            reset_hits(ipg)
+            trace(ipg, jitter(look_points(ipg, name), 16, seed=8), steps=8)
+            rec(label, pattern_hits(ipg) == [name] and hits(ipg) == [] and switches(ipg) == [{"concept": concept, "play": play}],
+                f"pat={pattern_hits(ipg)} egg={hits(ipg)} sw={switches(ipg)}")
+
+        # real-touch L on iPhone Field
+        iprt = ipctx.new_page()
+        iprt.goto(f"{BASE}/concept-2/index.html", wait_until="domcontentloaded")
+        iprt.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+        iprt.wait_for_timeout(400)
+        reset_hits(iprt)
+        try:
+            session = iprt.context.new_cdp_session(iprt)
+            path = jitter(look_points(iprt, "ell"), 14, seed=9)
+            session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": path[0]["x"], "y": path[0]["y"]}]})
+            iprt.wait_for_timeout(20)
+            for a, b in zip(path, path[1:]):
+                for i in range(1, 6):
+                    t = i / 5
+                    session.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": a["x"]+(b["x"]-a["x"])*t, "y": a["y"]+(b["y"]-a["y"])*t}]})
+            session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            iprt.wait_for_timeout(350)
+            rec("iPhone 15 Field: real touch L switches to Ink",
+                pattern_hits(iprt) == ["ell"] and hits(iprt) == [] and switches(iprt) == [{"concept": 4, "play": False}],
+                f"pat={pattern_hits(iprt)} egg={hits(iprt)} sw={switches(iprt)}")
+        except Exception as e:
+            rec("iPhone 15 Field: real touch L switches to Ink", False, str(e))
 
         iphome = ipctx.new_page()
         iphome.goto(f"{BASE}/index.html?concept=2", wait_until="networkidle")
@@ -617,6 +802,29 @@ def main():
             rec("iPhone WebKit homepage iframe: wobbly loop opens the dashboard", iframe_hits(wkh)["egg"] == ["ok"], str(iframe_hits(wkh)))
         except Exception as e:
             rec("iPhone WebKit homepage iframe: wobbly loop opens the dashboard", False, str(e))
+        try:
+            wkf = wkctx.new_page()
+            wkf.goto(f"{BASE}/concept-2/index.html", wait_until="domcontentloaded")
+            wkf.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+            wkf.wait_for_timeout(400)
+            reset_hits(wkf)
+            trace(wkf, jitter(look_points(wkf, "ell"), 16, seed=10), steps=8)
+            rec("iPhone WebKit Field: rough L switches to Ink",
+                pattern_hits(wkf) == ["ell"] and hits(wkf) == [] and switches(wkf) == [{"concept": 4, "play": False}],
+                f"pat={pattern_hits(wkf)} egg={hits(wkf)} sw={switches(wkf)}")
+            reset_hits(wkf)
+            # new page so a leftover state cannot confuse Drop
+            wkf2 = wkctx.new_page()
+            wkf2.goto(f"{BASE}/concept-2/index.html", wait_until="domcontentloaded")
+            wkf2.wait_for_function("() => window.Sukduang && Sukduang.egg && Sukduang.egg.pattern", timeout=8000)
+            wkf2.wait_for_timeout(400)
+            reset_hits(wkf2)
+            trace(wkf2, jitter(look_points(wkf2, "drop"), 16, seed=11), steps=8)
+            rec("iPhone WebKit Field: rough S-g-k switches to Drop",
+                pattern_hits(wkf2) == ["drop"] and hits(wkf2) == [] and switches(wkf2) == [{"concept": 1, "play": True}],
+                f"pat={pattern_hits(wkf2)} egg={hits(wkf2)} sw={switches(wkf2)}")
+        except Exception as e:
+            rec("iPhone WebKit Field: letter traces from Field", False, str(e))
         wk2.close()
 
     print("\n==== SUMMARY ====")

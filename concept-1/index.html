@@ -7,10 +7,10 @@
 <title>Sukduang</title>
 <meta name="description" content="Sukduang">
 <meta name="theme-color" content="#161513">
-<link rel="stylesheet" href="../shared/fonts.css?v=20261130g2">
-<link rel="stylesheet" href="../shared/theme.css?v=20261130g2">
-<script src="../shared/theme.js?v=20261130g2"></script>
-<script src="../shared/egg.js?v=20261130g2"></script>
+<link rel="stylesheet" href="../shared/fonts.css?v=20261130g3">
+<link rel="stylesheet" href="../shared/theme.css?v=20261130g3">
+<script src="../shared/theme.js?v=20261130g3"></script>
+<script src="../shared/egg.js?v=20261130g3"></script>
 <script>Sukduang.applyPalette();</script>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -42,7 +42,7 @@
 <div class="static" aria-hidden="true"><p><span>S</span>ukduang</p></div>
 <div class="hint" id="hint">Pick them up.</div>
 <footer><small>Sukduang</small><button id="again" type="button">Drop again</button></footer>
-<script src="matter.min.js?v=20261130g2"></script>
+<script src="matter.min.js?v=20261130g3"></script>
 <script>
 (() => {
   if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
@@ -221,21 +221,38 @@
   ]);
   ready.then(() => {
     build(); start();
-    Sukduang.egg.watchPattern(canvas, {
-      name: 'drop',
-      points: () => {
+    Sukduang.egg.watchLooks(canvas, {
+      current: 1,
+      ctx: ctx,
+      w: () => W,
+      h: () => H,
+      box: letterBox,
+      dropPoints: () => {
         if (!letters || letters.length < 8) return [];
         const at = i => ({ x: letters[i].b.position.x, y: letters[i].b.position.y });
         return [at(0), at(7), at(2)]; // S, then g, then k
       },
       radius: () => Math.max(64, fs * 0.85),
-      onHit: tossAll
+      onDrop: tossAll
     });
-    Sukduang.egg.watchUnlock(canvas, { box: letterBox });
     Sukduang.egg.probe = {
       drop: () => letters.map(l => ({ ch: l.ch, x: l.b.position.x, y: l.b.position.y, vy: l.b.velocity.y, vx: l.b.velocity.x })),
       floorY: () => floorY
     };
+    if (new URLSearchParams(location.search).get('play') === '1') {
+      const wait = () => {
+        const s = letters[0];
+        if (s && s.b.position.y > H * 0.45 && Math.abs(s.b.velocity.y) < 2) {
+          tossAll();
+          try {
+            const u = new URL(location.href);
+            u.searchParams.delete('play');
+            history.replaceState(null, '', u.pathname + u.search);
+          } catch (err) {}
+        } else setTimeout(wait, 120);
+      };
+      setTimeout(wait, 200);
+    }
   });
 })();
 </script>
