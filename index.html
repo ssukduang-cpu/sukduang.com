@@ -75,8 +75,8 @@
 
   dots.forEach(b => b.addEventListener('click', () => show(Number(b.dataset.c), true)));
 
-  addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+  function handleShortcut(e) {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     const idx = order.indexOf(current);
     if (k >= '1' && k <= String(order.length)) { show(order[Number(k) - 1], true); e.preventDefault(); }
@@ -91,6 +91,11 @@
       u.searchParams.set('concept', String(current));
       location.search = u.search;
     }
+  }
+
+  addEventListener('keydown', handleShortcut);
+  stage.addEventListener('load', () => {
+    stage.contentWindow.addEventListener('keydown', handleShortcut);
   });
 
   show(current, !!forced);

@@ -53,7 +53,7 @@
   const NAME = 'Sukduang', FONT = Sukduang.TYPE.serif;
   const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
   const hint = document.getElementById('hint');
-  let W, H, dpr, engine, letters = [], floorY, fs, grab = null, last = 0, acc = 0, raf = 0, lastW = 0;
+  let W, H, dpr, engine, letters = [], floor, floorY, fs, grab = null, last = 0, acc = 0, raf = 0;
 
   function measure(size) {
     ctx.font = Sukduang.wordFont(size); Sukduang.track(ctx, 0);
@@ -64,7 +64,7 @@
   }
 
   function build() {
-    W = innerWidth; H = innerHeight; lastW = W;
+    W = innerWidth; H = innerHeight;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -80,8 +80,9 @@
     engine.gravity.y = 1.15;
     floorY = H - Math.max(64, H * 0.09);
     const wall = { isStatic: true, friction: 0.6, restitution: 0.2 };
+    floor = Bodies.rectangle(W / 2, floorY + 200, W * 4, 400, wall);
     Composite.add(engine.world, [
-      Bodies.rectangle(W / 2, floorY + 200, W * 4, 400, wall),
+      floor,
       Bodies.rectangle(-200, -H, 400, H * 8, wall),
       Bodies.rectangle(W + 200, -H, 400, H * 8, wall),
       Bodies.rectangle(W / 2, -H * 4, W * 4, 400, wall)
@@ -175,9 +176,18 @@
 
   document.getElementById('again').addEventListener('click', build);
   addEventListener('resize', () => {
-    if (Math.abs(innerWidth - lastW) > 40) { build(); return; }
-    // height-only change (mobile browser chrome): just re-fit canvas
-    W = innerWidth; H = innerHeight;
+    if (!engine) return;
+    if (innerWidth !== W) { build(); return; }
+
+    H = innerHeight;
+    const nextFloorY = H - Math.max(64, H * 0.09);
+    const shift = { x: 0, y: nextFloorY - floorY };
+    floorY = nextFloorY;
+    Body.translate(floor, shift);
+    // Keep the pile aligned with the floor. A held letter stays with its pointer.
+    for (const { b } of letters) {
+      if (b !== grab?.c.bodyB) Body.translate(b, shift);
+    }
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
   });
   document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : start());
