@@ -146,6 +146,7 @@
     return hit;
   }
   canvas.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || grab) return;
     const p = pt(e), b = pick(p); if (!b) return;
     canvas.setPointerCapture(e.pointerId);
     const dx = p.x - b.position.x, dy = p.y - b.position.y, c = Math.cos(-b.angle), s = Math.sin(-b.angle);
@@ -158,6 +159,7 @@
     e.preventDefault();
   });
   canvas.addEventListener('pointermove', e => {
+    if (!e.isPrimary) return;
     const p = pt(e);
     if (grab && grab.id === e.pointerId) { grab.c.pointA.x = p.x; grab.c.pointA.y = p.y; }
     else if (!grab) canvas.style.cursor = Query.point(letters.map(l => l.b), p).length ? 'grab' : 'default';
@@ -173,6 +175,7 @@
   }
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('lostpointercapture', release);
 
   document.getElementById('again').addEventListener('click', build);
   addEventListener('resize', () => {

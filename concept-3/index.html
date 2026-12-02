@@ -23,7 +23,10 @@
   .calm canvas{display:none}
   .calm .static{display:grid;place-items:center;position:fixed;inset:0}
   .static p{font-weight:600;font-size:clamp(48px,13vw,200px);line-height:1;letter-spacing:-.02em}
-  html.preview footer{display:none}
+  #tilt{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));right:clamp(20px,3.2vw,44px);
+    min-height:44px;padding:0 12px;border:1px solid currentColor;border-radius:999px;
+    background:var(--paper);color:var(--ink);font:500 12px var(--sans);cursor:pointer}
+  html.preview footer,html.preview #tilt{display:none}
 </style>
 </head>
 <body>
@@ -31,6 +34,7 @@
 <canvas id="c" aria-hidden="true"></canvas>
 <div class="static" aria-hidden="true"><p>Sukduang</p></div>
 <footer>Sukduang</footer>
+<button id="tilt" type="button" hidden>Enable tilt</button>
 <script>
 (() => {
   if (new URLSearchParams(location.search).get('preview')) document.documentElement.classList.add('preview');
@@ -177,8 +181,8 @@
   /* pointer */
   const at = e => ({ x: e.clientX, y: e.clientY });
   canvas.addEventListener('pointerdown', e => {
+    if (!e.isPrimary) return;
     const p = at(e); ptr.x = p.x; ptr.y = p.y; ptr.on = true;
-    askTilt();
     let best = null, bd = 1e9;
     for (const l of L) { pose(l); const d = Math.hypot(l.cx - p.x, l.cy - p.y); if (d < bd) { bd = d; best = l; } }
     if (best && bd < Math.max(best.w, best.h) * 0.9 + 14) {
@@ -189,28 +193,44 @@
     e.preventDefault();
   });
   canvas.addEventListener('pointermove', e => {
+    if (!e.isPrimary) return;
     const p = at(e);
     if (ptr.on) { ptr.vx = ptr.vx * 0.4 + (p.x - ptr.x) * 0.6; ptr.vy = ptr.vy * 0.4 + (p.y - ptr.y) * 0.6; }
     ptr.x = p.x; ptr.y = p.y; ptr.on = true;
   });
-  const up = e => { ptr.grab = null; canvas.style.cursor = ''; if (e.pointerType !== 'mouse') ptr.on = false; };
+  const up = e => { if (!e.isPrimary) return; ptr.grab = null; canvas.style.cursor = ''; if (e.pointerType !== 'mouse') ptr.on = false; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-  canvas.addEventListener('pointerleave', () => { if (!ptr.grab) ptr.on = false; });
+  canvas.addEventListener('pointerleave', e => { if (e.isPrimary && !ptr.grab) ptr.on = false; });
 
-  /* device tilt: gravity leans with the phone (iOS asks permission on first tap) */
-  let tilt = false;
   function onTilt(e) {
-    if (e.gamma == null) return;
-    const ang = (screen.orientation && screen.orientation.angle) || 0;
-    const g = ang === 90 ? -e.beta : ang === 270 ? e.beta : e.gamma;
-    G.x = Math.max(-1, Math.min(1, Math.sin((g || 0) * Math.PI / 180) * 1.6)) * 0.45;
+    const angle = ((screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
+    const reading = angle === 90 || angle === 270 ? e.beta : e.gamma;
+    if (!Number.isFinite(reading)) return;
+    const lean = angle === 90 || angle === 180 ? -reading : reading;
+    G.x = Math.max(-1, Math.min(1, Math.sin(lean * Math.PI / 180) * 1.6)) * 0.45;
   }
-  function askTilt() {
-    if (tilt) return; tilt = true;
-    const D = window.DeviceOrientationEvent;
-    if (D && typeof D.requestPermission === 'function') D.requestPermission().then(r => { if (r === 'granted') addEventListener('deviceorientation', onTilt); }).catch(() => {});
+
+  const Orientation = window.DeviceOrientationEvent;
+  if (Orientation && typeof Orientation.requestPermission === 'function') {
+    const tiltButton = document.getElementById('tilt');
+    tiltButton.hidden = false;
+    tiltButton.addEventListener('click', async () => {
+      tiltButton.disabled = true;
+      try {
+        if (await Orientation.requestPermission() === 'granted') {
+          addEventListener('deviceorientation', onTilt);
+          tiltButton.hidden = true;
+        } else {
+          tiltButton.textContent = 'Tilt permission denied';
+        }
+      } catch {
+        tiltButton.textContent = 'Retry tilt';
+        tiltButton.disabled = false;
+      }
+    });
+  } else if (Orientation) {
+    addEventListener('deviceorientation', onTilt);
   }
-  if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') addEventListener('deviceorientation', onTilt);
 
   let rt, lw = innerWidth, lh = innerHeight;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {

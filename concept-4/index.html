@@ -322,16 +322,18 @@
   const start = () => { cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(frame); };
 
   canvas.addEventListener('pointerdown', e => {
+    if (!e.isPrimary) return;
     ptr.on = true; ptr.down = true; ptr.x = ptr.px = e.clientX; ptr.y = ptr.py = e.clientY;
     canvas.setPointerCapture(e.pointerId); hint.classList.add('gone'); e.preventDefault();
   });
   canvas.addEventListener('pointermove', e => {
+    if (!e.isPrimary) return;
     if (!ptr.on) { ptr.px = e.clientX; ptr.py = e.clientY; }
     ptr.x = e.clientX; ptr.y = e.clientY; ptr.on = true;
   });
-  const up = e => { ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
+  const up = e => { if (!e.isPrimary) return; ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-  canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
+  canvas.addEventListener('pointerleave', e => { if (e.isPrimary && e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
   function inkHeart() {
     const L = Sukduang.wordLayout(ctx, W, H);
     const y = L.lines.length === 1 ? L.y0 : L.y0 + L.lh / 2;

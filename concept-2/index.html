@@ -165,16 +165,20 @@
 
   if (!reduce) {
     const upd = e => {
+      if (!e.isPrimary) return;
       const p = { x: e.clientX, y: e.clientY };
       if (ptr.on) { ptr.vx = ptr.vx * 0.5 + (p.x - ptr.x) * 0.5; ptr.vy = ptr.vy * 0.5 + (p.y - ptr.y) * 0.5; ptr.t = 1; }
       else ptr.t = 0;
       ptr.x = p.x; ptr.y = p.y; ptr.on = true;
     };
-    canvas.addEventListener('pointerdown', e => { ptr.on = false; upd(e); ptr.down = true; ptr.on = true; canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
+    canvas.addEventListener('pointerdown', e => {
+      if (!e.isPrimary) return;
+      ptr.on = false; upd(e); ptr.down = true; ptr.on = true; canvas.setPointerCapture(e.pointerId); e.preventDefault();
+    });
     canvas.addEventListener('pointermove', upd);
-    const up = e => { ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
+    const up = e => { if (!e.isPrimary) return; ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; };
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
+    canvas.addEventListener('pointerleave', e => { if (e.isPrimary && e.pointerType === 'mouse' && !ptr.down) ptr.on = false; });
     document.addEventListener('visibilitychange', () => document.hidden ? cancelAnimationFrame(raf) : startLoop());
     Sukduang.egg.watchLoop(canvas, { minR: () => Math.max(70, Math.min(W, H) * 0.12) });
     Sukduang.egg.probe = { size: () => ({ W, H }), word: () => word };
